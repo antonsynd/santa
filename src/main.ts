@@ -83,7 +83,7 @@ async function change(next: World, src: Record<string, string>) {
 const glance = (p: THREE.Vector3) => santa.look(THREE.MathUtils.clamp(p.x / 3, -1, 1), THREE.MathUtils.clamp((p.y - 2) / 3, -0.6, 0.8), 1.8);
 
 // ---- conversation state ----
-let speechUp = false, online = false, listening = false, thinking = false, started = false, booted = false, micOk = false;
+let speechUp = false, online = false, listening = false, thinking = false, started = false, awake = false, booted = false, micOk = false;
 let pressedAt = 0, handsFree = false, quietFor = 0, spokeUp = false, flicker = 0, intro = 1, floor = 0.02;
 let wakeOn = localStorage.getItem('wake') !== 'off', waiting: 'wake' | 'stop' | null = null, woken = false, held = false, lastText = '', textAt = 0;
 const phase = (): Phase => listening ? 'listening' : sound.speaking() ? 'talking' : !online ? 'offline' : thinking ? 'thinking' : 'ready';
@@ -98,16 +98,32 @@ function standby() {
 }
 function refresh() { const p = phase(); standby(); if (p === ph) return; ph = p; ui.phase(p); santa.attitude = FACE[p]; sound.duck(p !== 'ready' && p !== 'offline'); music.duck(HUSH[p]); friends.mood(p === 'offline' ? 'ready' : p); }
 
-async function start() {
-  await sound.unlock();
+/**
+ * Straight into the party, with no title screen. Chrome may refuse to play sound on a page nobody has
+ * touched yet; then the first click or key anywhere turns it on, and the rest already runs.
+ */
+async function begin() {
   started = true;
+  const first = () => { if (!awake) void start(); };
+  addEventListener('pointerdown', first, true); addEventListener('keydown', first, true);
+  // a page that reloads itself keeps its sound, a page the browser reloads does not
+  addEventListener('keydown', (e) => { if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'r') || e.key === 'F5') { e.preventDefault(); location.reload(); } });
+  void sound.unlock().catch(() => {});
+  for (let i = 0; i < 10 && !sound.unlocked(); i++) await new Promise((r) => setTimeout(r, 80));
+  if (awake) return;
+  if (sound.unlocked()) await start(); else ui.openGate(true);
+}
+async function start() {
+  if (awake) return;
+  awake = true; ui.openGate(false);
+  await sound.unlock();
   music.toggle(true); sound.fx.sleigh(); santa.play('wave');
   try { await mic.open(); micOk = true; refresh(); } catch { ui.toast('The mic is blocked. Allow it in the address bar, or type instead.', 8000); }
 }
 /** Hold to talk, or tap once and Santa stops listening when you do. */
 async function press() {
   held = true;
-  if (!started) { ui.openGate(false); await start(); return; }
+  if (!awake) { await start(); return; }
   if (listening) { if (handsFree) finish(); return; }
   if (!micOk) { try { await mic.open(); micOk = true; } catch { ui.toast('The mic is blocked. Allow it in the address bar, or type instead.', 6000); return; } }
   if (!online) { ui.toast('Santa is still waking up'); return; }
@@ -147,7 +163,7 @@ const followEvents = {
 let follow = createFollow(document.body, followEvents);
 const celebrate = (kind: Party) => party.start(kind, shown === 'workshop');
 let music = createMusic(document.body, jukebox);
-const uiEvents = { text: typed, start: () => void start(), micDown: () => void press(), micUp: release };
+const uiEvents = { text: typed, micDown: () => void press(), micUp: release };
 let ui = createUI(document.getElementById('ui')!, uiEvents);
 const mic = createMic((d) => net.pcm(d), () => {
   micOk = false;
@@ -311,6 +327,8 @@ stage.renderer.domElement.addEventListener('pointerdown', (e) => {
   else if (ph === 'ready' && ray.intersectObject(santa.group, true).length) santa.play((['laugh', 'wave', 'spin', 'shrug'] as const)[Math.floor(Math.random() * 4)]);
 });
 
+void begin();
+
 // ---- hot reload: swap one component and leave the rest of the party running ----
 // Vite finds these by their exact text, so import.meta.hot.accept can't be shortened.
 if (import.meta.hot) {
@@ -323,7 +341,7 @@ if (import.meta.hot) {
   import.meta.hot.accept('./roam.ts', (m) => { if (m) roam = m.createRoam(roamer); });
   import.meta.hot.accept('./music.ts', (m) => { if (!m) return; const play = music.on; music.dispose(); music = m.createMusic(document.body, jukebox); music.toggle(play); if (ph) music.duck(HUSH[ph]); });
   import.meta.hot.accept('./effects.ts', (m) => { if (!m) return; effects.dispose(); effects = m.createEffects(stage, () => santa, sound.level, (name: string, error: string) => net.send({ t: 'effectCrashed', name, error })); void effects.sync(world, sources); });
-  import.meta.hot.accept('./ui.ts', (m) => { if (!m) return; ui.dispose(); ui = m.createUI(document.getElementById('ui')!, uiEvents); ui.openGate(!started); ui.wake(waiting === 'wake', waiting === 'stop'); ui.voice(speechUp); ph = null; refresh(); if (saved.chat) receive(saved.chat); if (saved.jobs) receive(saved.jobs); });
+  import.meta.hot.accept('./ui.ts', (m) => { if (!m) return; ui.dispose(); ui = m.createUI(document.getElementById('ui')!, uiEvents); ui.openGate(started && !awake); ui.wake(waiting === 'wake', waiting === 'stop'); ui.voice(speechUp); ph = null; refresh(); if (saved.chat) receive(saved.chat); if (saved.jobs) receive(saved.jobs); });
   import.meta.hot.accept('./input.ts', (m) => { if (!m) return; input.dispose(); input = m.createInput(controls); });
   const swap = (name: SceneName) => (m: unknown) => { if (!m) return; scenes = { ...scenes, [name]: m as { create(): Backdrop } }; if (shown === name) setBackdrop(name, true); };
   import.meta.hot.accept('./backdrops/village.ts', swap('village'));

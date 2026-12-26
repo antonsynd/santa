@@ -9,7 +9,7 @@ npm run fresh    # Santa forgets earlier chats, opening scene
 npm run party    # carry on where you left off
 ```
 
-Chrome opens at http://127.0.0.1:5173/. Click once to turn on the sound, and allow the mic.
+Chrome opens at http://127.0.0.1:5173/. Click anywhere once to turn on the sound, and allow the mic. Cmd+R keeps the sound on. To never click at all, open the site settings from the icon left of the address and set Sound to Allow.
 
 ## Talk to Santa
 
@@ -52,7 +52,7 @@ He also knows about 40 poses and dances, from the dab to the worm. Ask for one, 
 
 ## When nobody needs him
 
-He stretches, checks his list, visits the tree and his friends, sometimes walks off screen, and lets out a ho ho ho now and then. Call him and he hurries back. "Santa, stop" also keeps the ho ho hos away for five minutes. It all lives in `src/roam.ts`.
+He stretches, checks his list, visits the tree and his friends, sometimes walks off screen, and lets out a ho ho ho every few minutes. Call him and he hurries back. "Santa, stop" also keeps the ho ho hos away for five minutes. It all lives in `src/roam.ts`.
 
 ## Pip, Juniper and Comet
 

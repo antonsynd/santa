@@ -15,7 +15,7 @@ await page.evaluateOnNewDocument(`(() => { let c, d; const open = () => { c ??= 
   window.__speak = async (b64) => { open(); await c.resume(); const b = await c.decodeAudioData(Uint8Array.from(atob(b64), (x) => x.charCodeAt(0)).buffer); const s = c.createBufferSource(); s.buffer = b; s.connect(d); s.start(); return b.duration; }; })()`);
 await page.goto('http://127.0.0.1:5173/', { waitUntil: 'load' });
 await page.waitForFunction('window.__santa?.state.online', { timeout: 60000 });
-await page.click('.gate'); await nap(1500);
+await page.mouse.click(640, 120); await nap(1500);
 const read = () => page.evaluate(`({ p: __santa.state.phase, heard: document.querySelector('.sure').textContent + ' | ' + document.querySelector('.maybe').textContent, said: document.querySelector('.said').textContent, fx: __santa.state.effects.join(), jobs: [...document.querySelectorAll('.job')].map(j=>j.textContent).join('; ') })`) as Promise<{ p: string; heard: string; said: string; fx: string; jobs: string }>;
 let shot = 0, prev = '';
 const watch = async (ms: number, until?: (s: Awaited<ReturnType<typeof read>>) => boolean) => { const t = Date.now(); while (Date.now() - t < ms) { const s = await read(), k = JSON.stringify(s); if (k !== prev) { console.log(`  +${((Date.now() - t) / 1000).toFixed(1)}`, k); prev = k; } if (until?.(s)) return; await nap(90); } };

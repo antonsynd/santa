@@ -6,7 +6,7 @@ const LABEL: Record<Phase, string> = { offline: 'Waking the North Pole', ready: 
 
 export const NAMES: Record<FriendName, string> = { pip: 'Pip', juniper: 'Juniper', comet: 'Comet' };
 
-export function createUI(host: HTMLElement, on: { text(t: string): void; start(): void; micDown(): void; micUp(): void }) {
+export function createUI(host: HTMLElement, on: { text(t: string): void; micDown(): void; micUp(): void }) {
   host.replaceChildren();
   const root = el('div', 'ui'); host.append(root);
 
@@ -28,14 +28,13 @@ export function createUI(host: HTMLElement, on: { text(t: string): void; start()
 
   const toast = el('div', 'toast'); toast.setAttribute('role', 'status');
   const gate = el('button', 'gate'); gate.type = 'button';
-  gate.append(el('span', 'gate-title', 'Santa is in'), el('span', 'gate-line', 'Click to turn on his voice and your mic'));
+  gate.classList.add('gone'); gate.append(el('span', 'gate-line', 'Click anywhere to turn on the sound'));
   root.append(log, jobs, foot, toast, gate);
 
   mic.addEventListener('pointerdown', (e) => { mic.setPointerCapture(e.pointerId); on.micDown(); });
   mic.addEventListener('pointerup', on.micUp); mic.addEventListener('pointercancel', on.micUp);
   form.addEventListener('submit', (e) => { e.preventDefault(); const t = input.value.trim(); if (t) on.text(t); input.value = ''; input.blur(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Escape') input.blur(); });
-  gate.addEventListener('click', () => { gate.classList.add('gone'); on.start(); });
 
   let toastTimer = 0, saidTimer = 0, heardTimer = 0;
   let phase: Phase = 'offline', wake = false, stop = false, voice = true;
@@ -46,6 +45,7 @@ export function createUI(host: HTMLElement, on: { text(t: string): void; start()
     wake(on: boolean, canStop = false) { wake = on; stop = canStop; root.classList.toggle('wake', on); show(); },
     voice(up: boolean) { voice = up; show(); },
     level(v: number) { root.style.setProperty('--level', v.toFixed(3)); },
+    /** Only shown when the browser wants a click before it plays any sound. */
     openGate(open: boolean) { gate.classList.toggle('gone', !open); },
     heard(committed: string, tentative: string, final: boolean) {
       clearTimeout(heardTimer);

@@ -108,7 +108,7 @@ export const musicPlaying = () => musicOn;
 export function toggleMusic(on = !musicOn) { musicOn = on; if (on) { due = audio().currentTime + 0.2; note = 0; } duck(ducked); return on; }
 /** 1 is the usual volume. */
 export function carolVolume(k: number) { carolLevel = k; duck(ducked); }
-export function duck(d: boolean) { ducked = d; if (ctx) music.gain.setTargetAtTime(!musicOn ? 0 : (d ? 0.025 : 0.2) * carolLevel, ctx.currentTime, 0.18); }
+export function duck(d: boolean) { ducked = d; if (ctx) music.gain.setTargetAtTime(!musicOn ? 0 : (d ? 0.025 : 0.15) * carolLevel, ctx.currentTime, 0.18); }
 const pump = window.setInterval(() => {
   if (!musicOn || !unlocked()) return;
   const c = audio();

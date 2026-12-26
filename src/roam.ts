@@ -11,7 +11,7 @@ const SHOWING_OFF: AnimName[] = ['twist', 'disco', 'floss', 'hula', 'moonwalk', 
 const any = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
 export function createRoam(on: Stagecraft) {
-  let wait = 5, last: AnimName | null = null, lastTrip = 0, clock = 0, awayUntil = 0, sent = false, side = 1, nextHo = 25 + Math.random() * 20;
+  let wait = 5, last: AnimName | null = null, lastTrip = 0, clock = 0, awayUntil = 0, sent = false, side = 1, nextHo = 150 + Math.random() * 120;
   const at = (x: number, z: number) => new THREE.Vector3(x, 0, z);
   const clear = (x: number, z: number) => on.props().every((p) => Math.hypot(p.x - x, p.z - z) > 1.75);
   function somewhere() {
@@ -54,7 +54,8 @@ export function createRoam(on: Stagecraft) {
       if (awayUntil && clock > awayUntil && !s.walking) { awayUntil = 0; // back again, sometimes from the other side
         if (Math.random() < 0.5) s.group.position.x *= -1;
         s.walk(Math.random() < 0.5 ? at(0, 0) : somewhere(), false, () => s.play(any(['wave', 'tada', 'check_list'] as const))); wait = 4; return; }
-      if (free && clock > nextHo && Math.abs(s.group.position.x) < 5 && !s.busy) { nextHo = clock + 40 + Math.random() * 60; s.play('laugh'); on.hoho(); wait = 4; return; }
+      // a ho ho ho every 4 to 8 minutes
+      if (free && clock > nextHo && Math.abs(s.group.position.x) < 5 && !s.busy) { nextHo = clock + 240 + Math.random() * 240; s.play('laugh'); on.hoho(); wait = 4; return; }
       if (!free || s.busy || awayUntil) return;
       if ((wait -= dt) > 0) return;
       wait = 2.5 + Math.random() * 4.5;
