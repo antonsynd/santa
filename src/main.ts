@@ -2,20 +2,24 @@ import '@fontsource/mountains-of-christmas/700.css';
 import '@fontsource-variable/nunito';
 import './style.css';
 import * as THREE from 'three';
-import { ANIMS, OPENING, SCENES, type SceneName, type ToPage, type World } from '../shared/types.ts';
-import { createStage } from './stage.ts';
+import { ANIMS, OPENING, SCENES, type SceneName, type ToPage, type World, type Party } from '../shared/types.ts';
+import { createStage, FPS } from './stage.ts';
 import { createSanta, type Attitude } from './santa.ts';
 import { createSnow } from './snow.ts';
 import { createProps } from './props.ts';
+import { createCelebration } from './celebrate.ts';
+import { contact } from './finish.ts';
+import { createFriends } from './friends.ts';
 import { createEffects } from './effects.ts';
 import { createUI, type Phase } from './ui.ts';
 import { createInput, type Controls } from './input.ts';
+import { createMusic, type Quiet } from './music.ts';
 import { createMic } from './mic.ts';
 import { connect } from './net.ts';
 import * as sound from './sound.ts';
 import { disposeTree } from './fluff.ts';
 import { afterWake } from '../shared/wake.ts';
-import type { Backdrop } from './backdrops/kit.ts';
+import { puffs, type Backdrop } from './backdrops/kit.ts';
 import * as village from './backdrops/village.ts';
 import * as workshop from './backdrops/workshop.ts';
 import * as beach from './backdrops/beach.ts';
@@ -30,6 +34,18 @@ const stage = createStage(document.getElementById('stage') as HTMLCanvasElement)
 let santa = createSanta(), snow = createSnow(), props = createProps();
 stage.scene.add(santa.group, snow.object, props.root);
 let effects = createEffects(stage, () => santa, sound.level, (name, error) => net.send({ t: 'effectCrashed', name, error }));
+const bang = () => sound.fx.boom();
+let party = createCelebration(bang);
+const feet = [-1, 1].map((s) => { const c = contact(0.95, 1.15, 0.55); c.position.set(s * 0.34, 0.013, 0.1); return c; });
+stage.scene.add(party.root, ...feet, Object.assign(contact(3.2, 2.4, 0.3), { name: 'santa-shadow' }));
+const hands = {
+  camera: stage.camera as THREE.Camera,
+  obstacles: () => props.root.children.map((c) => c.position).filter((p) => p.y < 1),
+  santa(what: 'laugh' | 'look') { if (what === 'laugh' && ph !== 'listening') santa.play('laugh'); },
+  sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh') { sound.fx[what](); },
+};
+let friends = createFriends(hands);
+stage.scene.add(friends.root);
 let backdrop: Backdrop | null = null, shown: SceneName | null = null;
 
 function setBackdrop(name: SceneName, force = false) {
@@ -38,13 +54,19 @@ function setBackdrop(name: SceneName, force = false) {
   backdrop = scenes[name].create();
   stage.scene.add(backdrop.group);
   stage.setLook(backdrop.look);
-  if (shown && shown !== name) { sound.fx.whoosh(); wipe = 1; }
+  friends.arrive(name);
   shown = name;
 }
-async function apply(next: World, src: Record<string, string>) {
+/** A snow flurry fills the screen, the world changes behind it, and it blows away again. */
+let flurry = 0, flurryGoal = 0, onFull: (() => void) | null = null;
+const whiteout = () => new Promise<void>((done) => { sound.fx.whoosh(); flurryGoal = 1; onFull = done; setTimeout(() => { if (onFull === done) { onFull = null; done(); } }, 1500); });
+let queue: Promise<void> = Promise.resolve();
+function apply(next: World, src: Record<string, string>) { return queue = queue.then(() => change(next, src)).catch((e) => console.error(e)).finally(() => { flurryGoal = 0; }); }
+async function change(next: World, src: Record<string, string>) {
+  if (shown && shown !== next.scene && booted) await whiteout();
   world = next; sources = src;
   setBackdrop(world.scene);
-  stage.setMood(world.mood);
+  stage.setMood(world.mood); flurryGoal = 0;
   snow.amount = stage.snowAllowed ? world.mood.snow : 0;
   santa.dress(world.outfit);
   const at = props.sync(world.props);
@@ -56,23 +78,24 @@ const glance = (p: THREE.Vector3) => santa.look(THREE.MathUtils.clamp(p.x / 3, -
 
 // ---- conversation state ----
 let speechUp = false, online = false, listening = false, thinking = false, started = false, booted = false, micOk = false;
-let pressedAt = 0, handsFree = false, quietFor = 0, spokeUp = false, flicker = 0, wipe = 0, floor = 0.02;
-let wakeOn = localStorage.getItem('wake') !== 'off', waiting = false, woken = false, held = false, lastText = '', textAt = 0;
+let pressedAt = 0, handsFree = false, quietFor = 0, spokeUp = false, flicker = 0, intro = 1, floor = 0.02;
+let wakeOn = localStorage.getItem('wake') !== 'off', waiting: 'wake' | 'stop' | null = null, woken = false, held = false, lastText = '', textAt = 0;
 const phase = (): Phase => listening ? 'listening' : sound.speaking() ? 'talking' : !online ? 'offline' : thinking ? 'thinking' : 'ready';
 const FACE: Record<Phase, Attitude> = { offline: 'idle', ready: 'idle', listening: 'listen', thinking: 'think', talking: 'talk' };
+const HUSH: Record<Phase, Quiet> = { offline: 'full', ready: 'full', listening: 'listening', thinking: 'talking', talking: 'talking' };
 let ph: Phase | null = null;
-/** Room audio only goes to the wake word while Santa is free: never while he talks, or he would wake himself. */
+/** While Santa is free, room audio goes to the wake word. While he is busy it only counts if someone says "Santa, stop", or he would wake himself. */
 function standby() {
-  const want = wakeOn && micOk && online && speechUp && phase() === 'ready';
+  const p = phase(), want = !(wakeOn && micOk && online && speechUp) ? null : p === 'ready' ? 'wake' : p === 'talking' || p === 'thinking' ? 'stop' : null;
   if (want === waiting) return;
-  waiting = want; mic.standby(want); if (!listening) net.send({ t: 'standby', on: want }); ui.wake(want);
+  waiting = want; mic.standby(!!want); if (!listening) net.send({ t: 'standby', on: want }); ui.wake(want === 'wake', want === 'stop');
 }
-function refresh() { const p = phase(); standby(); if (p === ph) return; ph = p; ui.phase(p); santa.attitude = FACE[p]; sound.duck(p !== 'ready' && p !== 'offline'); }
+function refresh() { const p = phase(); standby(); if (p === ph) return; ph = p; ui.phase(p); santa.attitude = FACE[p]; sound.duck(p !== 'ready' && p !== 'offline'); music.duck(HUSH[p]); friends.mood(p === 'offline' ? 'ready' : p); }
 
 async function start() {
   await sound.unlock();
   started = true;
-  sound.toggleMusic(true); sound.fx.sleigh(); santa.play('wave');
+  music.toggle(true); sound.fx.sleigh(); santa.play('wave');
   try { await mic.open(); micOk = true; refresh(); } catch { ui.toast('The mic is blocked. Allow it in the address bar, or type instead.', 8000); }
 }
 /** Hold to talk, or tap once and Santa stops listening when you do. */
@@ -82,6 +105,7 @@ async function press() {
   if (listening) { if (handsFree) finish(); return; }
   if (!micOk) { try { await mic.open(); micOk = true; } catch { ui.toast('The mic is blocked. Allow it in the address bar, or type instead.', 6000); return; } }
   if (!online) { ui.toast('Santa is still waking up'); return; }
+  if (!speechUp) { ui.toast('Santa is still finding his voice. You can type to him already', 5000); return; }
   cutIn();
   // letting go while the browser asked about the mic counts as a tap
   listening = true; handsFree = !held; woken = false; quietFor = 0; spokeUp = false; lastText = ''; textAt = pressedAt = performance.now();
@@ -91,8 +115,12 @@ async function press() {
 function wake() {
   if (listening) return;
   listening = true; handsFree = true; woken = true; quietFor = 0; spokeUp = false; lastText = ''; textAt = pressedAt = performance.now();
-  waiting = false; mic.start(false); sound.fx.listen(); ui.heard('', '', false); ui.wake(false); refresh();
+  waiting = null; ui.saidDone(0); mic.start(false); sound.fx.listen(); ui.heard('', '', false); ui.wake(false); refresh();
 }
+/** What was said besides calling Santa. The bridge already heard the wake word, so a clipped "Hey" is fine here. */
+const question = (text: string) => (afterWake(text) ?? text
+  .replace(/^[\s\p{P}]*(?:(?:hey|hay|hi|hello|ok|okay|yo|dear)[\s\p{P}]*(?:\p{Script=Latin}+)?|santa|sandra|sana)/iu, '') // "Hey Pep": a greeting and one word is still only the call
+  .replace(/^[\s\p{P}]*(?:嘿|嗨|喂|诶|欸|哎|哈[喽啰罗]?|你好?|您好?)?[\s\p{P}]*(?:[圣聖][诞誕]?(?:老人?|老?公公?|老?爷爷?)?|皮皮?|朱朱?|小鹿?|驯鹿?|小精灵?)?/u, '')).replace(/[\s\p{P}]/gu, '');
 function giveUp() { mic.stop(); listening = false; net.send({ t: 'mic', on: false, cancel: true }); ui.heard('', '', true); refresh(); }
 function release() {
   held = false;
@@ -101,9 +129,13 @@ function release() {
   finish();
 }
 function finish() { mic.stop(); listening = false; thinking = true; net.send({ t: 'mic', on: false }); sound.fx.sent(); refresh(); }
-function cutIn() { if (sound.speaking() || thinking) { sound.hush(); thinking = false; net.send({ t: 'interrupt' }); } }
-function typed(text: string) { if (!online) { ui.toast('Santa is still waking up'); return; } cutIn(); thinking = true; net.send({ t: 'text', text }); refresh(); }
+function cutIn() { ui.saidDone(0); if (sound.speaking() || thinking) { sound.hush(); thinking = false; net.send({ t: 'interrupt' }); } }
+function typed(text: string) { if (!online) { ui.toast('Santa is still waking up'); return; } if (listening) { mic.stop(); listening = false; net.send({ t: 'mic', on: false, cancel: true }); ui.heard('', '', true); }
+  cutIn(); thinking = true; net.send({ t: 'text', text }); refresh(); }
 
+const jukebox = { fallback: (play: boolean) => { sound.toggleMusic(play); }, volume: (k: number) => sound.carolVolume(k) };
+const celebrate = (kind: Party) => party.start(kind, shown === 'workshop');
+let music = createMusic(document.body, jukebox);
 const uiEvents = { text: typed, start: () => void start(), micDown: () => void press(), micUp: release };
 let ui = createUI(document.getElementById('ui')!, uiEvents);
 const mic = createMic((d) => net.pcm(d), () => {
@@ -116,15 +148,19 @@ const controls: Controls = {
   key(k) {
     const i = Number(k) - 1;
     if (i >= 0 && i < ANIMS.length) santa.play(ANIMS[i]);
-    else if (k === 'm') ui.toast(sound.toggleMusic() ? 'Music on' : 'Music off', 1500);
+    else if (k === '9') celebrate('fireworks');
+    else if (k === '0') celebrate('confetti');
+    else if (k === 'm') ui.toast(music.toggle() ? 'Music on' : 'Music off', 1500);
+    else if (k === '-' || k === '=' || k === '+') ui.toast(`Music ${music.louder(k === '-' ? -10 : 10)}%`, 1200);
     else if (k === 'w') { wakeOn = !wakeOn; localStorage.setItem('wake', wakeOn ? 'on' : 'off'); standby(); ui.toast(wakeOn ? 'Say “Hey Santa” any time' : 'Wake word off. Use the button', 2600); }
+    else if (k === 'v') music.peek();
     else if (k === 'z') net.send({ t: 'undo' });
     else if (k === 'l') ui.toggleLog();
     else if (k === '/' || k === 'enter') ui.focus();
     else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     else if (k === 'b' && !online) { const n = SCENES[(SCENES.indexOf(world.scene) + 1) % SCENES.length]; void apply({ ...world, scene: n }, sources); }
   },
-  pad(n) { if (n === 'undo') net.send({ t: 'undo' }); else if (n === 'music') sound.toggleMusic(); else santa.play(n); },
+  pad(n) { if (n === 'undo') net.send({ t: 'undo' }); else if (n === 'music') music.toggle(); else santa.play(n); },
   padSeen(n) { ui.toast(`${n} is a mic now. Hold any face button to talk`, 5000); },
 };
 let input = createInput(controls);
@@ -135,14 +171,18 @@ function receive(m: ToPage) {
   switch (m.t) {
     case 'world': void apply(m.world, m.sources).then(() => { booted = true; }); break;
     case 'wake': wake(); break;
+    case 'stop': if (listening) break; sound.hush(); thinking = false; waiting = null; ui.saidDone(0); ui.heard('', '', true); friends.halt(); ui.toast('OK, quiet now', 1500); refresh(); break;
     case 'transcript':
-      { const all = m.committed + m.tentative; if (all !== lastText) { lastText = all; textAt = performance.now(); } if (woken && listening && afterWake(all)) spokeUp = true; }
+      { const all = m.committed + m.tentative; if (all !== lastText) { lastText = all; textAt = performance.now(); } if (woken && listening) spokeUp = !!question(all); }
       ui.heard(m.committed, m.tentative, m.final); if (m.final && !m.committed) { thinking = false; ui.toast('Santa didn’t catch that', 2200); refresh(); } break;
-    case 'say': if (!listening) { sound.say(m.turn, m.text, m.audio); } break;
+    case 'say': if (!listening) { sound.say(m.turn, m.text, m.audio, m.who); } break;
     case 'turn': thinking = m.state === 'start'; refresh(); break;
     case 'chat': saved.chat = m; ui.chat(m.lines); break;
-    case 'jobs': saved.jobs = m; ui.jobs(m.jobs); break;
+    case 'jobs': saved.jobs = m; ui.jobs(m.jobs); friends.work(m.jobs.some((j) => j.state === 'working')); break;
     case 'anim': santa.play(m.name); break;
+    case 'celebrate': celebrate(m.kind); friends.cheer(); break;
+    case 'friend': void queue.then(() => friends.do(m.who, m.act)); break; // after any scene change
+    case 'music': if (m.what === 'on' || m.what === 'off') music.toggle(m.what === 'on'); else { if (m.what === 'louder' && !music.on) music.toggle(true); music.louder(m.what === 'louder' ? 18 : -18); } break;
     case 'body':
       if (m.what === 'cast') { sound.fx.sparkle(); burst(); }
       if (m.what === 'hammer') { sound.fx.hammer(); flicker = 1; }
@@ -151,12 +191,12 @@ function receive(m: ToPage) {
     case 'tryEffect':
       effects.rehearse(m.name, m.source).then(() => net.send({ t: 'effectResult', id: m.id, ok: true }), (e) => net.send({ t: 'effectResult', id: m.id, ok: false, error: String(e?.message ?? e) }));
       break;
-    case 'status': online = m.host; speechUp = m.speech; refresh(); break;
+    case 'status': online = m.host; speechUp = m.speech; ui.voice(speechUp); refresh(); break;
     case 'benched': online = false; ui.toast('Santa moved to another window', 60_000); refresh(); break;
   }
 }
-const net = connect(receive, (up) => { if (!up) { online = false; waiting = false; mic.standby(false); ui.wake(false); if (listening) { mic.stop(); listening = false; } thinking = false; refresh(); } });
-const wireVoice = () => sound.onVoice((text) => { ui.said(text); refresh(); }, () => { ui.saidDone(); net.send({ t: 'quiet' }); refresh(); });
+const net = connect(receive, (up) => { if (!up) { online = false; waiting = null; mic.standby(false); ui.wake(false); if (listening) { mic.stop(); listening = false; } thinking = false; refresh(); } });
+const wireVoice = () => sound.onVoice((text, who) => { ui.said(text, who); refresh(); santa.attitude = who === 'santa' ? FACE[phase()] : 'idle'; }, () => { ui.saidDone(); net.send({ t: 'quiet' }); refresh(); });
 wireVoice();
 
 // ---- magic dust when Santa uses a tool ----
@@ -173,14 +213,42 @@ const dust = (() => {
 })();
 const burst = () => dust.fire(santa.anchors.hand.getWorldPosition(new THREE.Vector3()));
 
+// ---- breath in the cold air ----
+const breath = puffs(7, '#e8f0ff', 0.12), puffAge = breath.map((_, i) => i / 7);
+stage.scene.add(...breath);
+const mouthAt = new THREE.Vector3();
+function breathe(dt: number) {
+  const cold = shown === 'village' || shown === 'shanghai', rate = ph === 'talking' ? 0.75 : 0.32;
+  breath.forEach((b, i) => {
+    puffAge[i] += dt * rate;
+    if (puffAge[i] >= 1) { puffAge[i] -= 1; santa.anchors.head.localToWorld(mouthAt.set(0, -0.27, 0.62)); b.position.copy(mouthAt); b.userData.on = cold && (ph === 'talking' ? sound.speaker() === 'santa' && sound.level() > 0.12 : i % 3 === 0); }
+    const k = puffAge[i]; b.visible = !!b.userData.on;
+    b.position.y -= dt * 0.03; b.position.z += dt * 0.34; b.position.x += dt * 0.2;
+    b.scale.setScalar(Math.sin(Math.min(1, k * 1.05) * Math.PI) * (0.12 + k * 0.42) + 0.001);
+  });
+}
+
 // ---- frame loop ----
 void apply(world, sources);
 let last = performance.now(), T = 0, zoom = 0;
-const aim = new THREE.Vector3(0, 1.83, 0);
+const aim = new THREE.Vector3(0, 1.83, 0), look = new THREE.Vector3();
+/** How often this screen really refreshes: at 50 or 75 Hz the nearest it gets to 30 fps is 25. */
+let tick = 0, beat = Infinity;
+const ticks: number[] = [];
+function pace(ms: number) {
+  if (tick) ticks.push(ms - tick);
+  tick = ms;
+  if (ticks.length < 90) return;
+  beat = Math.min(beat, Math.max(4, ticks.sort((a, b) => a - b)[22])); ticks.length = 0;
+  stage.pace(Math.ceil((1000 / FPS - 4) / beat) * beat / 1000);
+}
 function frame(ms: number) {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); pace(ms);
+  if (ms - last < 1000 / FPS - 4) return;
   const dt = Math.min(0.1, (ms - last) / 1000); last = ms; T += dt;
-  santa.mouth = sound.speaking() ? sound.level() : 0;
+  const who = sound.speaker(), loud = sound.speaking() ? sound.level() : 0;
+  santa.mouth = who === 'santa' ? loud : 0;
+  if (who !== 'santa' && loud) friends.say(who, loud);
   if (listening) {
     const v = mic.level; ui.level(v);
     floor += (Math.min(v, 0.12) - floor) * dt * (v < floor ? 4 : 0.25);
@@ -189,24 +257,38 @@ function frame(ms: number) {
       // a noisy room never goes quiet, so words that stop changing also end the turn
       const settled = (performance.now() - textAt) / 1000, open = (performance.now() - pressedAt) / 1000;
       if (spokeUp && lastText && (quietFor > 1.15 || settled > 2.4)) finish();
-      else if (!spokeUp && (woken ? open > 7 : quietFor > 7)) woken ? giveUp() : finish();
+      else if (!spokeUp && (woken ? open > 7 : quietFor > 7)) woken && !question(lastText) ? giveUp() : finish();
       else if (spokeUp && !lastText && quietFor > 3) finish(); // a noise, not words
       else if (open > 40) finish();
     }
   } else ui.level(0);
   flicker = Math.max(0, flicker - dt * 1.6);
-  santa.update(dt, T); snow.update(dt, T); props.update(dt, T); effects.update(dt, T); dust.update(dt);
+  santa.update(dt, T); snow.update(dt, T); props.update(dt, T); effects.update(dt, T); dust.update(dt); party.update(dt); friends.update(dt, T); breathe(dt);
   backdrop?.update(dt, T, flicker);
   const close = ph === 'listening' ? 1 : ph === 'talking' ? 0.6 : 0;
-  zoom += (close - zoom) * Math.min(1, dt * 1.6); wipe = Math.max(0, wipe - dt * 1.1);
+  zoom += (close - zoom) * Math.min(1, dt * 1.6); 
+  flurry += Math.sign(flurryGoal - flurry) * Math.min(Math.abs(flurryGoal - flurry), dt * (flurryGoal ? 2.3 : 1.15));
+  if (flurry >= 1 && onFull) { const f = onFull; onFull = null; f(); }
+  stage.finish.uniforms.flurry.value = flurry * flurry * (3 - 2 * flurry);
+  // before the first click the camera waits high over the scene; then it swoops down to Santa
+  if (started) intro = Math.max(0, intro - dt / 4.2);
+  const far = intro * intro * intro * (intro * (intro * 6 - 15) + 10);
   const wide = Math.max(1, 1.62 / stage.camera.aspect);
-  stage.camera.position.set(Math.sin(T * 0.11) * 0.5, 2.28 + Math.sin(T * 0.17) * 0.09, (9.5 - zoom * 0.8) * wide + wipe * wipe * 3);
-  stage.camera.lookAt(aim);
+  stage.camera.position.set(Math.sin(T * 0.11) * 0.5, 2.28 + Math.sin(T * 0.17) * 0.09, (9.5 - zoom * 0.8) * wide);
+  if (far > 0) { stage.camera.position.x += far * (-3.4 + Math.sin(T * 0.07) * 0.8); stage.camera.position.y += far * 2.1; stage.camera.position.z += far * 5.2; }
+  stage.camera.lookAt(look.copy(aim).setY(aim.y + far * 0.75));
   (stage.bokeh.uniforms as Record<string, { value: number }>).focus.value = stage.camera.position.z - 0.5;
-  stage.bloom.strength = 0.32 + wipe * wipe * 1.6;
   stage.render(dt, T);
 }
 requestAnimationFrame(frame);
+
+// clicking somebody gets an answer
+const ray = new THREE.Raycaster();
+stage.renderer.domElement.addEventListener('pointerdown', (e) => {
+  ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), stage.camera);
+  if (friends.poke(ray)) sound.fx.pop();
+  else if (ph === 'ready' && ray.intersectObject(santa.group, true).length) santa.play((['laugh', 'wave', 'spin', 'shrug'] as const)[Math.floor(Math.random() * 4)]);
+});
 
 // ---- hot reload: swap one component and leave the rest of the party running ----
 // Vite finds these by their exact text, so import.meta.hot.accept can't be shortened.
@@ -214,8 +296,11 @@ if (import.meta.hot) {
   import.meta.hot.accept('./santa.ts', (m) => { if (!m) return; const a = santa.attitude; santa.dispose(); santa = m.createSanta(); santa.dress(world.outfit); santa.attitude = a; stage.scene.add(santa.group); });
   import.meta.hot.accept('./snow.ts', (m) => { if (!m) return; const n = snow.amount; snow.dispose(); snow = m.createSnow(); snow.amount = n; stage.scene.add(snow.object); });
   import.meta.hot.accept('./props.ts', (m) => { if (!m) return; props.dispose(); props = m.createProps(); stage.scene.add(props.root); props.sync(world.props); });
+  import.meta.hot.accept('./celebrate.ts', (m) => { if (!m) return; party.dispose(); party = m.createCelebration(bang); stage.scene.add(party.root); });
+  import.meta.hot.accept('./friends.ts', (m) => { if (!m) return; friends.dispose(); friends = m.createFriends(hands); stage.scene.add(friends.root); if (shown) friends.arrive(shown); if (ph && ph !== 'offline') friends.mood(ph); });
+  import.meta.hot.accept('./music.ts', (m) => { if (!m) return; const play = music.on; music.dispose(); music = m.createMusic(document.body, jukebox); music.toggle(play); if (ph) music.duck(HUSH[ph]); });
   import.meta.hot.accept('./effects.ts', (m) => { if (!m) return; effects.dispose(); effects = m.createEffects(stage, () => santa, sound.level, (name: string, error: string) => net.send({ t: 'effectCrashed', name, error })); void effects.sync(world, sources); });
-  import.meta.hot.accept('./ui.ts', (m) => { if (!m) return; ui.dispose(); ui = m.createUI(document.getElementById('ui')!, uiEvents); ui.openGate(!started); ui.wake(waiting); ph = null; refresh(); if (saved.chat) receive(saved.chat); if (saved.jobs) receive(saved.jobs); });
+  import.meta.hot.accept('./ui.ts', (m) => { if (!m) return; ui.dispose(); ui = m.createUI(document.getElementById('ui')!, uiEvents); ui.openGate(!started); ui.wake(waiting === 'wake', waiting === 'stop'); ui.voice(speechUp); ph = null; refresh(); if (saved.chat) receive(saved.chat); if (saved.jobs) receive(saved.jobs); });
   import.meta.hot.accept('./input.ts', (m) => { if (!m) return; input.dispose(); input = m.createInput(controls); });
   const swap = (name: SceneName) => (m: unknown) => { if (!m) return; scenes = { ...scenes, [name]: m as { create(): Backdrop } }; if (shown === name) setBackdrop(name, true); };
   import.meta.hot.accept('./backdrops/village.ts', swap('village'));
@@ -226,4 +311,4 @@ if (import.meta.hot) {
 }
 
 // a handle for checks in the console and in scripts/check.ts
-Object.assign(window, { __santa: { get s() { return santa; }, stage, apply: (w: Partial<World>) => apply({ ...world, ...w }, sources), get world() { return world; }, get state() { return { phase: ph, online, listening, thinking, level: stage.level, fps: Math.round(1 / stage.frameTime), effects: effects.names(), draws: stage.renderer.info.render.calls }; } } });
+Object.assign(window, { __santa: { get s() { return santa; }, stage, get music() { return music.state; }, get friends() { return friends; }, party: celebrate, get spoke() { return spokeUp; }, question, skip: () => { started = true; intro = 0; }, apply: (w: Partial<World>) => apply({ ...world, ...w }, sources), get world() { return world; }, get state() { return { phase: ph, online, listening, thinking, level: stage.level, fps: Math.round(1 / stage.frameTime), effects: effects.names(), draws: stage.renderer.info.render.calls }; } } });

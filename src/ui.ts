@@ -1,8 +1,10 @@
-import type { ChatLine, Job } from '../shared/types.ts';
+import type { ChatLine, FriendName, Job } from '../shared/types.ts';
 
 export type Phase = 'offline' | 'ready' | 'listening' | 'thinking' | 'talking';
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const LABEL: Record<Phase, string> = { offline: 'Waking the North Pole', ready: 'Hold Space to talk', listening: 'Santa is listening', thinking: 'Santa is thinking', talking: 'Press Space to cut in' };
+
+export const NAMES: Record<FriendName, string> = { pip: 'Pip', juniper: 'Juniper', comet: 'Comet' };
 
 export function createUI(host: HTMLElement, on: { text(t: string): void; start(): void; micDown(): void; micUp(): void }) {
   host.replaceChildren();
@@ -36,12 +38,13 @@ export function createUI(host: HTMLElement, on: { text(t: string): void; start()
   gate.addEventListener('click', () => { gate.classList.add('gone'); on.start(); });
 
   let toastTimer = 0, saidTimer = 0, heardTimer = 0;
-  let phase: Phase = 'offline', wake = false;
-  const show = () => { label.textContent = phase === 'ready' && wake ? 'Say “Hey Santa” or “嘿，圣诞老人”' : LABEL[phase]; };
+  let phase: Phase = 'offline', wake = false, stop = false, voice = true;
+  const show = () => { label.textContent = phase === 'ready' && !voice ? 'Santa is finding his voice' : phase === 'ready' && wake ? 'Say “Hey Santa” or “嘿，圣诞老人”' : phase === 'talking' && stop ? 'Say “Santa, stop” or press Space' : LABEL[phase]; };
   const api = {
     phase(p: Phase) { phase = p; root.dataset.phase = p; show(); },
     /** Says out loud that the mic is open for the wake word. */
-    wake(on: boolean) { wake = on; root.classList.toggle('wake', on); show(); },
+    wake(on: boolean, canStop = false) { wake = on; stop = canStop; root.classList.toggle('wake', on); show(); },
+    voice(up: boolean) { voice = up; show(); },
     level(v: number) { root.style.setProperty('--level', v.toFixed(3)); },
     openGate(open: boolean) { gate.classList.toggle('gone', !open); },
     heard(committed: string, tentative: string, final: boolean) {
@@ -50,10 +53,10 @@ export function createUI(host: HTMLElement, on: { text(t: string): void; start()
       heard.classList.toggle('on', !!(committed || tentative)); heard.classList.toggle('final', final);
       if (final) heardTimer = window.setTimeout(() => heard.classList.remove('on'), 4200);
     },
-    said(text: string) { clearTimeout(saidTimer); said.textContent = text; said.classList.add('on'); },
-    saidDone() { clearTimeout(saidTimer); saidTimer = window.setTimeout(() => said.classList.remove('on'), 2600); },
+    said(text: string, who: 'santa' | FriendName = 'santa') { clearTimeout(saidTimer); said.replaceChildren(...(who === 'santa' ? [] : [el('span', `by ${who}`, NAMES[who])]), text); said.classList.add('on'); },
+    saidDone(ms = 2600) { clearTimeout(saidTimer); if (ms) saidTimer = window.setTimeout(() => said.classList.remove('on'), ms); else said.classList.remove('on'); },
     chat(lines: ChatLine[]) {
-      log.replaceChildren(...lines.slice(-4).map((l) => { const p = el('p', `line ${l.role}`); const t = el('span'); t.append(el('b', '', l.role === 'guest' ? 'You' : l.role === 'santa' ? 'Santa' : 'Elves'), l.text); p.append(t); return p; }));
+      log.replaceChildren(...lines.slice(-4).map((l) => { const p = el('p', `line ${l.who ?? l.role}`); const t = el('span'); t.append(el('b', '', l.role === 'guest' ? 'You' : l.who ? NAMES[l.who] : l.role === 'santa' ? 'Santa' : 'Elves'), l.text); p.append(t); return p; }));
     },
     jobs(list: Job[]) {
       jobs.replaceChildren(...list.map((j) => { const c = el('div', `job ${j.state}`); c.append(el('span', 'job-state', { queued: 'Next in line', working: 'Elves hammering', live: 'Delivered', failed: 'Broke on the bench' }[j.state]), el('span', 'job-what', j.request)); return c; }));

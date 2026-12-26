@@ -5,6 +5,18 @@ export const PROPS = ['tree', 'presents', 'snowman', 'lanterns', 'duck', 'dumpli
 export const SPOTS = ['left', 'right', 'front_left', 'front_right', 'back_left', 'back_right', 'above'] as const;
 export const GLASSES = ['none', 'round', 'sunglasses'] as const;
 
+export const PARTIES = ['fireworks', 'confetti', 'both'] as const;
+
+export const MUSIC = ['on', 'off', 'louder', 'quieter'] as const;
+
+export const FRIENDS = ['pip', 'juniper', 'comet'] as const;
+export const FRIEND_ACTS = ['come_here', 'wave', 'jump', 'dance', 'spin', 'laugh', 'sing', 'sleep', 'hug_santa', 'snowball_santa', 'snowball_us', 'bring_present', 'ride_reindeer', 'fly', 'play_chase', 'leave', 'come_back'] as const;
+
+export type FriendName = (typeof FRIENDS)[number];
+export type FriendAct = (typeof FRIEND_ACTS)[number];
+export type Cast = FriendName | 'elves' | 'everyone';
+export type MusicMove = (typeof MUSIC)[number];
+export type Party = (typeof PARTIES)[number];
 export type SceneName = (typeof SCENES)[number];
 export type TimeName = (typeof TIMES)[number];
 export type AnimName = (typeof ANIMS)[number];
@@ -27,26 +39,30 @@ export const OPENING: World = {
 
 export type JobState = 'queued' | 'working' | 'live' | 'failed';
 export interface Job { id: number; request: string; state: JobState; note?: string }
-export interface ChatLine { id: number; role: 'guest' | 'santa' | 'note'; text: string }
+export interface ChatLine { id: number; role: 'guest' | 'santa' | 'note'; text: string; who?: FriendName }
 export type Body = 'think' | 'cast' | 'hammer' | 'look' | 'idle';
 
 export type ToPage =
   | { t: 'world'; world: World; sources: Record<string, string> }
   | { t: 'transcript'; committed: string; tentative: string; final: boolean }
-  | { t: 'say'; turn: number; text: string; audio: string | null }
+  | { t: 'say'; turn: number; text: string; audio: string | null; who?: FriendName }
   | { t: 'turn'; turn: number; state: 'start' | 'end' }
   | { t: 'chat'; lines: ChatLine[] }
   | { t: 'jobs'; jobs: Job[] }
   | { t: 'anim'; name: AnimName }
+  | { t: 'celebrate'; kind: Party }
+  | { t: 'music'; what: MusicMove }
+  | { t: 'friend'; who: Cast; act: FriendAct }
   | { t: 'body'; what: Body }
   | { t: 'tryEffect'; id: number; name: string; source: string }
   | { t: 'status'; speech: boolean; host: boolean; elf: boolean }
   | { t: 'wake' }
+  | { t: 'stop' }
   | { t: 'benched' };
 
 export type ToBridge =
   | { t: 'mic'; on: boolean; cancel?: boolean }
-  | { t: 'standby'; on: boolean }
+  | { t: 'standby'; on: 'wake' | 'stop' | null }
   | { t: 'text'; text: string }
   | { t: 'interrupt' }
   | { t: 'quiet' }

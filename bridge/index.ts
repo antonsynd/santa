@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { watch, writeFileSync } from 'node:fs';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Body, ChatLine, Job, ToBridge, ToPage } from '../shared/types.ts';
+import { onlyStop } from '../shared/wake.ts';
+import type { FriendName, Body, ChatLine, Job, ToBridge, ToPage } from '../shared/types.ts';
 import { Brain } from './brain.ts';
 import { check } from './check.ts';
 import { ELF_MODEL, HOST_MODEL, MODELS_READY, PAGE_ORIGINS, PORT, ROOT } from './config.ts';
@@ -27,21 +28,25 @@ function addLine(role: ChatLine['role'], text: string) { const l = { id: ++lineI
 
 // ---- Santa's turn: text streams in, sentences go out as sound ----
 let turn = 0, epoch = 0, hostWorking = false, pageQuiet = true, listener: Listener | null = null, standby: Standby | null = null;
-let voice: Promise<void> = Promise.resolve(), spoken: ChatLine | null = null, askedAt = 0, firstSound = false;
+let voice: Promise<void> = Promise.resolve(), reading = new AbortController(), spoken: ChatLine | null = null, askedAt = 0, firstSound = false;
 const notes: string[] = [];
 
-const sentences = new Sentences((text) => {
+/** Queues one spoken line, for Santa or for one of his friends. */
+function utter(text: string, who?: FriendName) {
+  if (!/[\p{L}\p{N}]/u.test(text)) return; // a lone dash is Santa choosing to say nothing
   const mine = epoch;
-  if (spoken) { spoken.text += (/[\u3400-\u9fff。！？]$/.test(spoken.text) ? '' : ' ') + text; send({ t: 'chat', lines: chat }); } else spoken = addLine('santa', text);
-  const sound = up.speech ? speak(text).catch((e) => { console.error('[voice]', e.message); return null; }) : Promise.resolve(null);
+  if (who) { chat.push({ id: ++lineId, role: 'santa', text, who }); if (chat.length > 40) chat.shift(); send({ t: 'chat', lines: chat }); spoken = null; }
+  else if (spoken) { spoken.text += (/[\u3400-\u9fff。！？]$/.test(spoken.text) ? '' : ' ') + text; send({ t: 'chat', lines: chat }); } else spoken = addLine('santa', text);
+  const sound = up.speech ? speak(text, 30_000, reading.signal, who).catch((e) => { if (mine === epoch) console.error('[voice]', e.message); return null; }) : Promise.resolve(null);
   voice = voice.then(async () => {
     const audio = await sound;
     if (mine !== epoch) return;
     if (!firstSound) { firstSound = true; log(`Santa spoke ${((Date.now() - askedAt) / 1000).toFixed(1)}s after the question`); }
     pageQuiet = false;
-    send({ t: 'say', turn, text, audio });
+    send({ t: 'say', turn, text, audio, who });
   });
-});
+}
+const sentences = new Sentences((text) => utter(text));
 
 const host = new Brain('host', HOST_MODEL, 'low', {
   text(t) { if (hostWorking) sentences.push(t); },
@@ -68,7 +73,11 @@ function ask(text: string, fromGuest: boolean) {
 function interrupt() {
   epoch++; pageQuiet = true; hostWorking = false;
   sentences.clear(); host.interrupt();
+  // the next answer must not wait behind sentences nobody will hear
+  reading.abort(); reading = new AbortController(); voice = Promise.resolve();
 }
+/** "Santa, stop": he and his friends drop everything, and nobody answers back. */
+function halt() { interrupt(); send({ t: 'stop' }); }
 /** Stage news waits for a gap in the conversation, then Santa brings it up himself. */
 let gap: NodeJS.Timeout | null = null;
 function soon() {
@@ -140,7 +149,7 @@ async function publish(name: string, source: string) {
 }
 
 // ---- tools and hooks over HTTP ----
-const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }) });
+const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }), celebrate: (kind) => send({ t: 'celebrate', kind }), music: (what) => send({ t: 'music', what }), friend(who, act, line) { if (host.cutOff) return; if (act) send({ t: 'friend', who, act }); if (line && hostWorking) { sentences.flush(); utter(line, who === 'elves' || who === 'everyone' ? 'pip' : who); } } });
 const hostCrew = crew(() => `turn:${turn}`), elfCrew = crew(() => `job:${job?.id ?? 0}`);
 
 async function readBody(req: IncomingMessage) { const b: Buffer[] = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2e6) throw new Error('too big'); b.push(c); } return Buffer.concat(b).toString(); }
@@ -184,6 +193,7 @@ server.on('upgrade', (req, socket, head) => {
 });
 wss.on('connection', (ws: WebSocket) => {
   if (page && page !== ws) { page.send(JSON.stringify({ t: 'benched' } satisfies ToPage)); page.close(); }
+  listener?.cancel(); listener = null; standby?.stop(); standby = null;
   page = ws; pageQuiet = true;
   status(); send(world.message()); send({ t: 'chat', lines: chat }); showJobs(); soon();
   ws.on('close', () => { if (page === ws) { page = null; listener?.cancel(); listener = null; standby?.stop(); standby = null; } });
@@ -193,8 +203,8 @@ wss.on('connection', (ws: WebSocket) => {
     const m = JSON.parse(String(data)) as ToBridge;
     switch (m.t) {
       case 'mic': void mic(m.on, m.cancel); break;
-      case 'standby': standby?.stop(); standby = m.on && up.speech ? new Standby(wake) : null; break;
-      case 'text': interrupt(); ask(m.text.slice(0, 400), true); break;
+      case 'standby': standby?.stop(); standby = !m.on || !up.speech ? null : m.on === 'stop' ? new Standby(() => { log('told to stop'); halt(); }, true) : new Standby(wake); break;
+      case 'text': interrupt(); if (onlyStop(m.text)) halt(); else ask(m.text.slice(0, 400), true); break;
       case 'interrupt': interrupt(); break;
       case 'quiet': pageQuiet = true; soon(); break;
       case 'undo': world.undo(); break;
@@ -223,7 +233,7 @@ async function mic(on: boolean, cancel = false) {
   listener = null;
   send({ t: 'transcript', committed: text, tentative: '', final: true });
   log(`heard in ${Date.now() - at}ms: ${text || '(nothing)'}`);
-  if (text) ask(text, true); else soon();
+  if (text && onlyStop(text)) halt(); else if (text) ask(text, true); else soon();
 }
 
 // ---- start and stop ----

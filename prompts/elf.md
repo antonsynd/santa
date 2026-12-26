@@ -24,6 +24,7 @@ Space (metres, y up, camera at about (0, 2.3, 9.5) looking at (0, 1.8, 0) with a
 - Stay inside x -5..5, y 0..5, z -5..1.8. At z = 0 the screen shows about x -4.5..4.5 and y -0.5..4.4.
 - Never put anything solid in front of his face: keep |x| < 0.6 clear when y is 2.0 to 3.0 and z > 0.8.
 - The bottom centre of the screen has captions, so keep the key part above y = 0.7 there. Santa's right side of the screen (x 1.8..3.6) is usually the emptiest; a tree and presents often stand on the left.
+- Two elves about 1.5 tall and a reindeer about 2.1 tall already wander around the stage by themselves. Don't build those again unless asked for a different one.
 - Things people want to look at should be 1 to 2.2 tall, at z -1.5..1.
 
 Make it good

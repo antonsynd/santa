@@ -1,32 +1,44 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { ANIMS, GLASSES, PROPS, SCENES, SPOTS, TIMES, type AnimName, type Job } from '../shared/types.ts';
+import { ANIMS, FRIEND_ACTS, FRIENDS, GLASSES, MUSIC, PARTIES, PROPS, SCENES, SPOTS, TIMES, type AnimName, type Cast, type FriendAct, type Job, type MusicMove, type Party } from '../shared/types.ts';
 import type { WorldStore } from './world.ts';
 
 export interface Crew {
   world: WorldStore;
   group(): string;
   animate(name: AnimName): void;
+  celebrate(kind: Party): void;
+  music(what: MusicMove): void;
+  friend(who: Cast, act?: FriendAct, line?: string): void;
   queueJob(request: string): Job;
   publish(name: string, source: string): Promise<{ ok: boolean; message: string }>;
 }
 const say = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError });
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/).describe('A hex color such as #2f6fc4');
 
+/** What the guests chose this turn, so changing the scene does not undo it. */
+const chosen = { turn: '', time: false, snow: false, fog: false };
+function choices(turn: string) { if (chosen.turn !== turn) Object.assign(chosen, { turn, time: false, snow: false, fog: false }); return chosen; }
 export function hostTools(c: Crew) {
   const s = new McpServer({ name: 'santa', version: '1.0.0' });
   const w = c.world;
   const done = (changed: boolean, text: string) => say(changed ? text : 'Nothing changed: it was already like that.');
   s.registerTool('set_scene', { description: 'Switch the whole backdrop.', inputSchema: { scene: z.enum(SCENES) } }, async ({ scene }) =>
-    done(w.change(c.group(), (x) => { x.scene = scene; if (scene === 'beach' && x.mood.time === 'night') x.mood = { ...x.mood, time: 'sunset', snow: 0, fog: 0.15 }; if (scene === 'village' || scene === 'shanghai') x.mood = { ...x.mood, time: 'night', snow: Math.max(x.mood.snow, 0.35), fog: 0.35 }; }), `The backdrop is now ${scene}.`));
+    done(w.change(c.group(), (x) => { x.scene = scene; const keep = choices(c.group()), m = x.mood; if (scene === 'beach') x.mood = { ...m, time: m.time === 'night' && !keep.time ? 'sunset' : m.time, snow: keep.snow ? m.snow : 0, fog: keep.fog ? m.fog : 0.15 }; if (scene === 'village' || scene === 'shanghai') x.mood = { ...m, time: keep.time ? m.time : 'night', snow: keep.snow ? m.snow : Math.max(m.snow, 0.35), fog: keep.fog ? m.fog : 0.35 }; }), `The backdrop is now ${scene}. Mood: ${JSON.stringify(w.now.mood)}.`));
   s.registerTool('set_mood', { description: 'Change time of day, fog, snowfall or light color. Leave out what should stay. Time of day and snow do not show in the workshop or in space.', inputSchema: { time: z.enum(TIMES).optional(), fog: z.number().min(0).max(1).optional(), snow: z.number().min(0).max(1).optional().describe('0 none, 0.5 gentle, 1 blizzard'), light: color.or(z.literal('normal')).optional().describe('Tint for the whole scene, or normal') } }, async (a) =>
-    done(w.change(c.group(), (x) => { x.mood = { time: a.time ?? x.mood.time, fog: a.fog ?? x.mood.fog, snow: a.snow ?? x.mood.snow, light: a.light === undefined ? x.mood.light : a.light === 'normal' ? null : a.light }; }), `Mood is now ${JSON.stringify(w.now.mood)}.${['workshop', 'space'].includes(w.now.scene) && (a.snow || a.time) ? ` But it never snows in the ${w.now.scene}, and time of day does not show there, so nobody sees that part. Offer to change the scene.` : ''}`));
+    done(w.change(c.group(), (x) => { const keep = choices(c.group()); keep.time ||= !!a.time; keep.snow ||= a.snow !== undefined; keep.fog ||= a.fog !== undefined; x.mood = { time: a.time ?? x.mood.time, fog: a.fog ?? x.mood.fog, snow: a.snow ?? x.mood.snow, light: a.light === undefined ? x.mood.light : a.light === 'normal' ? null : a.light }; }), `Mood is now ${JSON.stringify(w.now.mood)}.${['workshop', 'space'].includes(w.now.scene) && (a.snow || a.time) ? ` But it never snows in the ${w.now.scene}, and time of day does not show there, so nobody sees that part. Offer to change the scene.` : ''}`));
   s.registerTool('play_animation', { description: 'Move your own body once.', inputSchema: { name: z.enum(ANIMS) } }, async ({ name }) => { c.animate(name); return say(`You do the ${name}.`); });
+  s.registerTool('celebrate', { description: 'Set off fireworks in the sky, confetti cannons, or both, right now. Lasts a few seconds. Good for toasts, wins, birthdays and countdowns.', inputSchema: { kind: z.enum(PARTIES) } }, async ({ kind }) => { c.celebrate(kind); if (w.now.scene === 'workshop' && kind !== 'confetti') return say('You are indoors, so the confetti cannons are going off instead. Fireworks need a scene with a sky.'); return say(`${kind === 'both' ? 'Fireworks and confetti are' : kind === 'confetti' ? 'The confetti is' : 'The fireworks are'} going off now.`); });
+  s.registerTool('friends', { description: 'Cue your friends on stage: Pip and Juniper (elves) and Comet (reindeer). Give an act, a line for one of them to say aloud in their own voice, or both. Call it again for the next friend.', inputSchema: { who: z.enum([...FRIENDS, 'elves', 'everyone']), act: z.enum(FRIEND_ACTS).optional().describe('come_here walks to the front to greet the guests; snowball_us hits the screen; fly is for comet'), line: z.string().max(200).optional().describe('What that friend says aloud, one short sentence in the language of the guests') } }, async ({ who, act, line }) => {
+    if (!act && !line) return say('Give an act, a line, or both.', true);
+    c.friend(who, act, line); return say(`${who}: ${[act, line && 'speaking'].filter(Boolean).join(', ')}.${line ? ' They have said it aloud, so do not repeat or explain it. Unless you have a really good quip, finish with only a dash (-), which nobody hears.' : ''}`);
+  });
+  s.registerTool('music', { description: 'The background music: cozy Christmas jazz. Turn it on or off, or change how loud it is. You cannot pick another song.', inputSchema: { what: z.enum(MUSIC) } }, async ({ what }) => { c.music(what); return say(`The music is ${what === 'on' ? 'playing' : what === 'off' ? 'off' : what} now.`); });
   s.registerTool('dress_santa', { description: 'Change your suit color or glasses.', inputSchema: { suit: color.optional(), glasses: z.enum(GLASSES).optional() } }, async (a) =>
     done(w.change(c.group(), (x) => { x.outfit = { suit: a.suit ?? x.outfit.suit, glasses: a.glasses ?? x.outfit.glasses }; }), 'You are wearing it now.'));
   s.registerTool('spawn_prop', { description: 'Place one ready-made item right away. For anything not in the list use ask_elves.', inputSchema: { kind: z.enum(PROPS), spot: z.enum(SPOTS).optional().describe('Disco balls and lanterns look best above or back_left/back_right') } }, async ({ kind, spot }) => {
-    const free = (kind === 'disco_ball' ? ['above'] as const : ['right', 'front_right', 'back_right', 'back_left', 'front_left', 'left'] as const).find((p) => !w.now.props.some((q) => q.spot === p));
-    const at = kind === 'disco_ball' ? 'above' : spot ?? free ?? 'right';
+    const full = (p: string) => w.now.props.filter((q) => q.spot === p).length;
+    const at = kind === 'disco_ball' ? 'above' : spot ?? (['right', 'front_right', 'back_right', 'back_left', 'front_left', 'left'] as const).reduce((a, b) => full(b) < full(a) ? b : a);
     return done(w.change(c.group(), (x) => { x.props = [...x.props, { id: crypto.randomUUID().slice(0, 8), kind, spot: at }].slice(-12); }), `${kind} is on stage (${at}).`);
   });
   s.registerTool('remove_item', { description: 'Take away a prop by kind, or an effect by name. See get_world for the names.', inputSchema: { name: z.string() } }, async ({ name }) => {

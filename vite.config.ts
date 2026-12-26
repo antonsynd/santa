@@ -10,6 +10,7 @@ const csp = [
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
   "connect-src 'self' blob: ws://127.0.0.1:5173 ws://127.0.0.1:8787",
+  'frame-src https://www.youtube-nocookie.com', // the music player
   "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
 

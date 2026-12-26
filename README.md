@@ -15,7 +15,7 @@ Chrome opens at http://127.0.0.1:5173/. Click once to turn on the sound, and all
 
 | | |
 |---|---|
-| Wake word | "Hey Santa, …" or "嘿，圣诞老人，……" |
+| Wake word | "Hey Santa, …" (or Pip, Juniper, Comet) or "嘿，圣诞老人，……" |
 | Keyboard | hold **Space**, or tap it and just talk |
 | Controller | hold or tap **✕ ○ □ △** or **R2** |
 | Typing | **/** |
@@ -27,13 +27,27 @@ Pressing the button while Santa talks cuts him off. The wake word pauses while h
 | Z | D-pad left | undo |
 | 1–8 | D-pad up, down | animations (up laughs, down dances) |
 | M | Options | music |
+| − and + | | music volume |
+| 9, 0 | | fireworks, confetti |
 | W | | wake word on or off |
 | L | | hide the chat log |
 | F | | full screen |
 
 White words in the live transcript are settled: two passes in a row agreed on them. Gold words may still change.
 
-While the wake word is on, the mic stays open and Whisper checks speech on this Mac. Audio never leaves the Mac. Claude gets text, and only after someone calls Santa or presses the button.
+"Santa, stop" (or "圣诞老人，停") cuts him off while he talks or thinks, and his friends stop too. The name is needed, so his own voice can't set it off.
+
+While the wake word is on, the mic stays open and Whisper checks speech on this Mac. Audio never leaves the Mac. Claude gets text, and only after someone calls Santa or presses the button. Anything said before "Hey Santa" is cut.
+
+## Pip, Juniper and Comet
+
+Two elves and a reindeer live on stage. They wander, chat, nap, throw snowballs and hammer away while something is being built. Talk to them directly ("Hey Pip, what's your favourite snack?") or ask Santa: come here, wave, jump, dance, spin, laugh, sing, sleep, hug Santa, throw a snowball at Santa or at you, bring a present, ride the reindeer, fly (Comet), play chase, leave and come back. Clicking anyone gets an answer. In Mandarin they are 皮皮, 朱朱 and 小鹿. They live in `src/friends.ts`.
+
+## Music
+
+One YouTube video loops out of sight and gets quieter while anyone talks. **V** shows or hides the player. To change it, put another link at the top of `src/music.ts`; it swaps in without a reload. If YouTube can't play, Santa's own carols take over. YouTube's player talks to Google like any embedded video, and may show ads unless Chrome is signed in to Premium.
+
+The picture is capped at 30 frames a second and about 1200p, so the speech models keep enough of the GPU.
 
 ## First time
 

@@ -3,10 +3,10 @@ import { audio } from './sound.ts';
 /** Opens the mic once and keeps it ready, but only passes audio on while someone talks to Santa or while waiting for "Hey Santa". */
 export function createMic(onPcm: (d: ArrayBuffer) => void, onLost: () => void) {
   let ready: Promise<void> | null = null, live = false, standby = false, level = 0, stream: MediaStream | null = null;
-  let last: ArrayBuffer[] = [];
+  let last: ArrayBuffer[] = [], unplug = () => {};
   const open = () => ready ??= (async () => {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    for (const t of stream.getTracks()) t.onended = () => { ready = null; live = standby = false; onLost(); };
+    for (const t of stream.getTracks()) t.onended = () => { unplug(); ready = null; live = standby = false; onLost(); };
     const c = audio();
     await c.audioWorklet.addModule('/mic-worklet.js');
     const node = new AudioWorkletNode(c, 'mic', { numberOfInputs: 1, numberOfOutputs: 0 });
@@ -18,7 +18,10 @@ export function createMic(onPcm: (d: ArrayBuffer) => void, onLost: () => void) {
       if (live || standby) onPcm(e.data);
       if (!live) { last.push(e.data); if (last.length > 4) last.shift(); } // keeps the first syllable when someone talks as they press
     };
-    c.createMediaStreamSource(stream).connect(node);
+    const source = c.createMediaStreamSource(stream);
+    source.connect(node);
+    // without this, a lost mic would keep mixing silence into the next one
+    unplug = () => { unplug = () => {}; node.port.onmessage = null; node.port.close(); source.disconnect(); node.disconnect(); last = []; level = 0; };
   })().catch((e) => { ready = null; throw e; });
   return {
     open,

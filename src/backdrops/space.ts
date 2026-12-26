@@ -1,15 +1,22 @@
 import * as THREE from 'three';
 import { rng } from '../fluff.ts';
-import { add, glow, ground, paint, scatter, std, type Backdrop } from './kit.ts';
+import { add, bake, bow, candyCane, clock, glow, ground, halo, lights, paint, scatter, sparkle, std, type Backdrop } from './kit.ts';
 
 export function create(): Backdrop {
   const group = new THREE.Group();
   const r = rng(77);
-  group.add(ground('#b9b4c6', 0.7, { roughness: 1 }));
+  const moon = ground('#77698f', 0.9, { roughness: 1 }); sparkle(moon.material, 1.1); group.add(moon);
+  // drifting colour behind the stars
+  for (const [x, y, s, c, o] of [[-60, 30, 90, '#7a2fd0', 0.95], [10, 44, 110, '#2447c8', 0.9], [62, 26, 84, '#c0307e', 0.8], [28, 20, 56, '#ff7a4a', 0.4], [-20, 16, 60, '#1fa0b8', 0.6]] as const) halo(group, c, s, o, x, y, -130);
+  // a Christmas camp: candy canes with bulbs strung between them
+  for (const x of [-4.5, 4.5]) { candyCane(group, 4.1, x, 0, -3.3, x < 0 ? 0 : Math.PI); bow(group, 0.6, x, 2.7, -3.05); }
+  const camp = lights([[-3.3, 3.75, -3.3], [-1.8, 4.25, -3.4], [0, 4.6, -3.5], [1.8, 4.25, -3.4], [3.3, 3.75, -3.3]], 28); group.add(camp.group);
+  const dome = add(group, new THREE.SphereGeometry(1.5, 40, 24, 0, 6.2832, 0, 1.5708), std('#efe9f4', 0.5), 6.4, -0.05, -6.4); dome.scale.y = 0.95;
+  for (const a of [-0.75, 0.05]) { const w = add(group, new THREE.CircleGeometry(0.27, 28), glow('#ffb95a', 2), 6.4 + Math.sin(a) * 1.5, 0.78, -6.4 + Math.cos(a) * 1.32, false); w.rotation.y = a; halo(group, '#ffab4a', 1.6, 0.35, 6.4 + Math.sin(a) * 1.6, 0.78, -6.2 + Math.cos(a) * 1.4); }
   const craters = [];
   for (let i = 0; i < 46; i++) { const a = r() * 6.28, d = 4.5 + r() * 26; craters.push({ p: [Math.sin(a) * d, 0, -Math.abs(Math.cos(a)) * d + 1] as [number, number, number], s: 0.3 + r() * 1.3 }); }
   const cg = new THREE.TorusGeometry(1, 0.22, 10, 32); cg.rotateX(-Math.PI / 2); cg.scale(1, 0.55, 1);
-  group.add(scatter(cg, std('#aaa5ba', 1), craters));
+  group.add(scatter(cg, std('#8f80a8', 1), craters));
 
   // a candy-striped gas giant with rings
   const planet = new THREE.Group();
@@ -40,10 +47,12 @@ export function create(): Backdrop {
     const m = add(group, i % 4 === 0 ? new THREE.TorusGeometry(0.32, 0.13, 14, 30) : new THREE.DodecahedronGeometry(0.2 + r() * 0.4, 0), std(i % 4 === 0 ? ['#ff8fb8', '#8fe0ff', '#ffd76a'][i % 3] : '#8d87a0', i % 4 ? 0.95 : 0.35, { flatShading: i % 4 !== 0 }), 0, 0, 0, false);
     return { m, a: r() * 6.28, d: 9 + r() * 15, y: 3.4 + r() * 8, s: 0.02 + r() * 0.04 };
   });
+  bake(group, [planet, earth, rocket, ...rocks.map((k) => k.m)]);
   return {
     group,
-    look: { top: '#04030f', mid: '#0d0a2b', low: '#2a1a55', key: '#fff0dc', keyI: 215, sun: '#fff2e0', sunI: 1.1, rim: '#8f7bff', rimI: 5, fill: '#6a58b8', fillI: 0.55, env: 0.3, stars: 1.6, fogNear: 30, fogFar: 160, noSnow: true },
-    update(_dt, t) {
+    look: { top: '#04030f', mid: '#0d0a2b', low: '#2a1a55', key: '#fff0dc', keyI: 165, sun: '#fff2e0', sunI: 0.7, rim: '#8f7bff', rimI: 4.4, fill: '#6a58b8', fillI: 0.4, env: 0.2, stars: 2.4, fogNear: 30, fogFar: 160, noSnow: true },
+    update(_dt, t, flicker) {
+      clock.value = t; camp.update(t, flicker);
       ball.rotation.y = t * 0.05; earth.rotation.y = t * 0.08;
       const a = t * 0.28;
       rocket.position.set(Math.sin(a) * 9.5, 5 + Math.sin(t * 0.6) * 0.9, -11 + Math.cos(a) * 4.5);

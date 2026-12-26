@@ -27,6 +27,8 @@ export class Brain {
     writeFileSync(`${this.dir}settings.json`, JSON.stringify({ hooks: { UserPromptSubmit: hook, PreToolUse: hook, PostToolUse: hook, Stop: hook } }));
     writeFileSync(`${this.dir}mcp.json`, JSON.stringify({ mcpServers: { santa: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${who}` } } }));
   }
+  /** The running turn was cut off, so any tool call that still arrives belongs to a question nobody is waiting on. */
+  get cutOff() { return this.stale; }
   get busy() { return this.running !== null || this.waiting.length > 0; }
 
   start() {

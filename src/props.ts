@@ -1,31 +1,37 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { PropItem, PropName, SpotName } from '../shared/types.ts';
-import { add, glow, puffs, std } from './backdrops/kit.ts';
+import { add, bake, glow, halo, puffs, std } from './backdrops/kit.ts';
 import { disposeTree, rng } from './fluff.ts';
 
 const SPOT: Record<SpotName, [number, number, number]> = {
-  left: [-2.75, 0, -0.9], right: [2.75, 0, -0.9], front_left: [-1.75, 0, 0.95], front_right: [1.75, 0, 0.95], back_left: [-3.7, 0, -2.3], back_right: [3.7, 0, -2.3], above: [0, 4.05, -1.7],
+  left: [-2.75, 0, -0.9], right: [2.75, 0, -0.9], front_left: [-2.0, 0, 0.7], front_right: [2.0, 0, 0.7], back_left: [-3.7, 0, -2.3], back_right: [3.7, 0, -2.3], above: [0, 4.05, -1.7],
 };
 type Tick = (t: number) => void;
 const V = THREE.Vector2;
 
 const BUILD: Record<PropName, (g: THREE.Group) => Tick | void> = {
   tree(g) {
-    const r = rng(5), green = std('#1d6b42', 0.9), leaf = new THREE.ConeGeometry(0.05, 0.34, 5);
-    leaf.translate(0, 0.17, 0);
+    const r = rng(5), green = std('#2a8a55', 0.85), leaf = new THREE.ConeGeometry(0.021, 0.3, 4);
+    leaf.translate(0, 0.15, 0);
     add(g, new THREE.CylinderGeometry(0.13, 0.17, 0.5, 12), std('#5d3a22'), 0, 0.25, 0);
     const at = (u: number, a: number, k = 1) => new THREE.Vector3(Math.sin(a) * (1 - u) * 1.05 * k, 0.4 + u * 2.6, Math.cos(a) * (1 - u) * 1.05 * k);
     add(g, new THREE.ConeGeometry(0.92, 2.6, 24), std('#134a2e', 1), 0, 1.7, 0);
-    const n = 1500, im = new THREE.InstancedMesh(leaf, green, n), d = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-    for (let i = 0; i < n; i++) { const u = 1 - Math.sqrt(r()), a = r() * 6.283, tier = 0.86 + 0.16 * ((u * 7) % 1 < 0.5 ? 1 : 0.4); d.position.copy(at(u, a, tier * 0.86)); d.quaternion.setFromUnitVectors(up, new THREE.Vector3(Math.sin(a), -0.15 + r() * 0.35, Math.cos(a)).normalize()); d.scale.setScalar(0.75 + r() * 0.6); d.updateMatrix(); im.setMatrixAt(i, d.matrix); im.setColorAt(i, c.setHSL(0.39 + r() * 0.03, 0.5, 0.6 + r() * 0.4)); }
+    const n = 7000, im = new THREE.InstancedMesh(leaf, green, n), d = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    for (let i = 0; i < n; i++) { const u = 1 - Math.sqrt(r()), a = r() * 6.283, tier = 1.06 - 0.24 * ((u * 7) % 1); d.position.copy(at(u, a, tier * 0.86)); d.quaternion.setFromUnitVectors(up, new THREE.Vector3(Math.sin(a) + (r() - 0.5) * 0.9, -0.35 + r() * 0.75, Math.cos(a) + (r() - 0.5) * 0.9).normalize()); d.scale.setScalar(0.75 + r() * 0.6); d.updateMatrix(); im.setMatrixAt(i, d.matrix); im.setColorAt(i, c.setHSL(0.36 + r() * 0.06, 0.45, 0.4 + r() * 0.55)); }
     im.castShadow = im.receiveShadow = true; g.add(im);
-    const mats = ['#ff4b3e', '#ffd04a', '#4aa8ff', '#ff7ad9'].map((x) => glow(x, 3));
-    for (let i = 0; i < 64; i++) { const u = i / 66; const p = at(u, i * 0.62, 1.06); add(g, new THREE.SphereGeometry(0.034, 10, 8), mats[i % 4], p.x, p.y, p.z, false); }
-    const balls = ['#c8202f', '#f0b63c', '#e9eef7'].map((x) => std(x, 0.16, { metalness: 0.65 }));
-    for (let i = 0; i < 24; i++) { const p = at(0.05 + r() * 0.75, r() * 6.28, 1.02); add(g, new THREE.SphereGeometry(0.085, 20, 16), balls[i % 3], p.x, p.y, p.z); }
+    const cap = std('#d9a441', 0.3, { metalness: 0.8 });
+    const mats = ['#ff5a45', '#ffd68a', '#ffd68a', '#7fc4ff'].map((x) => glow(x, 3));
+    for (let i = 0; i < 110; i++) { const u = i / 112; const p = at(u, i * 0.52, 1.12); add(g, new THREE.SphereGeometry(0.036, 10, 8), mats[i % 4], p.x, p.y, p.z, false); }
+    // a gold ribbon winding up the tree
+    const wind = new THREE.CatmullRomCurve3(Array.from({ length: 70 }, (_, i) => at(0.03 + i / 76, i * 0.42 + 1, 1.1 + Math.sin(i * 1.4) * 0.03))), band = new THREE.TubeGeometry(wind, 420, 0.03, 6); { const q = band.attributes.position; for (let i = 0; i < q.count; i++) { const m2 = wind.getPointAt(Math.min(1, Math.floor(i / 7) / 420)); q.setY(i, m2.y + (q.getY(i) - m2.y) * 1.7); } band.computeVertexNormals(); }
+    add(g, band, std('#d9a441', 0.32, { metalness: 0.75, emissive: '#6a4310', emissiveIntensity: 0.5 }));
+    const balls = ['#c2182b', '#e8ad3a', '#f5e6ce', '#8f1530'].map((x) => new THREE.MeshPhysicalMaterial({ color: x, roughness: 0.2, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 }));
+    for (let i = 0; i < 46; i++) { const p = at(0.03 + (i / 46) * 0.84, i * 2.4, 1.1), s = 0.075 + r() * 0.05; add(g, new THREE.SphereGeometry(s, 22, 16), balls[i % 4], p.x, p.y - 0.03, p.z); add(g, new THREE.CylinderGeometry(0.018, 0.022, 0.03, 8), cap, p.x, p.y - 0.03 + s, p.z); }
+    halo(g, '#ffd98a', 1.7, 0.32, 0, 3.15, 0.1);
     const star = new THREE.Shape(Array.from({ length: 10 }, (_, i) => new V(Math.sin(i * 0.6283) * (i % 2 ? 0.11 : 0.25), Math.cos(i * 0.6283) * (i % 2 ? 0.11 : 0.25))));
     const s = add(g, new THREE.ExtrudeGeometry(star, { depth: 0.05, bevelSize: 0.02, bevelThickness: 0.03 }), glow('#ffd35c', 1.9), 0, 3.15, 0, false);
+    bake(g, [s]);
     return (t) => { s.rotation.y = Math.sin(t) * 0.5; mats.forEach((m, i) => { m.emissiveIntensity = 2 + Math.sin(t * 3 + i * 1.6) * 1.6; }); };
   },
   presents(g) {
@@ -124,7 +130,9 @@ export function createProps() {
         if (old && !old.dying && old.key === key) continue;
         if (old) { disposeTree(old.g); live.delete(it.id); }
         const g = new THREE.Group(), [x, y, z] = SPOT[it.spot], side = Math.sign(x) || (n % 2 ? 1 : -1);
-        g.position.set(x + side * (n - 1) * 1.15, it.spot === 'above' && it.kind !== 'disco_ball' && it.kind !== 'lanterns' ? y - 0.2 : it.spot === 'above' && it.kind === 'lanterns' ? 1.4 : it.kind === 'disco_ball' ? 4.3 : y, z - (n - 1) * 0.55);
+        const k = (n - 1) % 3, row = Math.floor((n - 1) / 3);
+        // a crowded spot fills up behind its first item, never off the edge of the screen
+        g.position.set(x + side * [0, 1.05, -0.6][k], it.spot === 'above' && it.kind !== 'disco_ball' && it.kind !== 'lanterns' ? y - 0.2 : it.spot === 'above' && it.kind === 'lanterns' ? 1.4 : it.kind === 'disco_ball' ? 4.3 : y, z - [0, 0.6, 1.3][k] - row * 1.1);
         g.rotation.y = -x * 0.09;
         const tick = BUILD[it.kind](g);
         g.scale.setScalar(0.001);

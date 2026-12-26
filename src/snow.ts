@@ -21,7 +21,8 @@ export function createSnow() {
         p.x += sin(time*(.4+seed*.6)+seed*40.)*.5 + wind*sin(time*.13)*2.;
         p.z += cos(time*(.3+seed*.5)+seed*70.)*.3;
         vec4 v = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*v;
-        float d = -v.z; gl_PointSize = clamp((.02+seed*.035)*1500.*px/d, 1., 34.*px);
+        float d = -v.z; float edge = smoothstep(.3,.8,abs(gl_Position.x/gl_Position.w)); // big soft flakes stay out of Santa's face
+        gl_PointSize = clamp((.014+seed*.026)*1500.*px/d, 1., mix(5.,24.,edge)*px);
         a = (.35+seed*.6)*smoothstep(.6,2.4,d)*smoothstep(34.,14.,d)*smoothstep(-.3,.2,p.y); }`,
     fragmentShader: 'varying float a; void main(){ float r = length(gl_PointCoord-.5); gl_FragColor = vec4(vec3(1.02,1.05,1.12), a*smoothstep(.5,.08,r)); }',
   });
