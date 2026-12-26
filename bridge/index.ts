@@ -3,7 +3,7 @@ import { watch, writeFileSync } from 'node:fs';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { onlyStop } from '../shared/wake.ts';
-import { HOMES, type Body, type ChatLine, type FriendName, type Job, type SceneName, type ToBridge, type ToPage } from '../shared/types.ts';
+import { HOMES, SCENES, type Body, type ChatLine, type FriendName, type Job, type SceneName, type ToBridge, type ToPage } from '../shared/types.ts';
 import { Brain } from './brain.ts';
 import { check } from './check.ts';
 import { ELF_MODEL, HOST_MODEL, MODELS_READY, PAGE_ORIGINS, PORT, ROOT } from './config.ts';
@@ -69,7 +69,7 @@ function ask(text: string, fromGuest: boolean) {
   if (host.busy) interrupt();
   turn++; hostWorking = true; asked = fromGuest; spoken = null; askedAt = Date.now(); firstSound = false;
   if (fromGuest) addLine('guest', text);
-  if (strolled === world.now.scene) notes.push(`While nobody needed you, you strolled over to the ${strolled}. That is where you all are now.`); strolled = null;
+  if (strolled === world.now.scene) notes.push(`While nobody needed you, you wandered off to the ${strolled} by yourself; no guest asked for it. That is where you all are now. You like to wander, so there is no need to apologise or to go back unless someone asks.`); strolled = null;
   const extra = notes.splice(0).map((n) => `[Stage note] ${n}`);
   send({ t: 'turn', turn, state: 'start' });
   host.send([...extra, text].join('\n\n'));
@@ -94,10 +94,10 @@ async function hoho(tries = 5) {
   if (mine !== epoch || !free()) return;
   lastHo = text; pageQuiet = false; send({ t: 'say', turn, text, audio: hohos.get(text)!, loud: HO });
 }
-/** With nobody talking and nothing being built, he may stroll from one of his own places to another. A trip that guests asked for is left alone. */
+/** With nobody talking and nothing being built, he may stroll anywhere. If guests took him to the beach, space or Shanghai, he stays until they say otherwise. */
 function wander(to: SceneName) {
-  const home = (s: SceneName) => (HOMES as readonly string[]).includes(s);
-  if (hostWorking || listener || standby?.hearing || jobs.some((j) => j.state === 'queued' || j.state === 'working') || !home(to) || !home(world.now.scene)) return;
+  const mayLeave = !!world.now.strolled || (HOMES as readonly string[]).includes(world.now.scene);
+  if (hostWorking || listener || standby?.hearing || jobs.some((j) => j.state === 'queued' || j.state === 'working') || !SCENES.includes(to) || !mayLeave) return;
   log('strolled to', to); world.wander(to); strolled = to;
 }
 /** Stage news waits for a gap in the conversation, then Santa brings it up himself. */

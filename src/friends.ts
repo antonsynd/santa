@@ -16,7 +16,7 @@ export interface Stagehands {
   obstacles(): THREE.Vector3[];
   santa(what: 'laugh' | 'look' | 'stay', at?: THREE.Vector3): void;
   santaAt(): THREE.Vector3;
-  sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh'): void;
+  sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh', loud?: number): void;
 }
 interface Pose { lift: number; lean: number; tilt: number; turn: number; squash: number; hx: number; hy: number; hz: number; lOut: number; lFwd: number; rOut: number; rFwd: number; smile: number; sit: number }
 const rest = (): Pose => ({ lift: 0, lean: 0, tilt: 0, turn: 0, squash: 0, hx: 0, hy: 0, hz: 0, lOut: 0.32, lFwd: 0, rOut: 0.32, rFwd: 0, smile: 0, sit: 0 });
@@ -124,6 +124,8 @@ function reindeer(): Rig {
   return { root, sway, head, legs, tail, ears, eyes, mouth, scarf, hold: joint(sway, 0, 0.95, 0.95), ...extras(head, 0.1, 0.055, 0.24, 0.085, 0.42, 0.02, 0.1), tall: 2.35 };
 }
 
+/** How loud a snowball is, next to 1 for the same sound elsewhere. */
+const SNOWBALL = 0.5;
 const HOME: Record<FriendName, [number, number]> = { pip: [2.1, -0.5], juniper: [3.0, 0.15], comet: [3.5, -1.8] };
 const FRONT: Record<FriendName, [number, number]> = { pip: [1.55, 0.75], juniper: [2.35, 0.7], comet: [3.55, -0.7] };
 
@@ -166,7 +168,7 @@ export function createFriends(hands: Stagehands) {
   const ballM = std('#f4f8ff', 0.9), balls: { m: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; d: number; hit: () => void }[] = [];
   const splatMap = paint(256, 256, (c) => { c.fillStyle = '#f6faff'; for (let i = 0; i < 46; i++) { const a = i * 2.4, d = Math.sqrt(i / 46) * 82; c.beginPath(); c.arc(128 + S(a) * d, 128 + Math.cos(a) * d, 30 - d * 0.22 + (i % 5) * 2, 0, 7); c.fill(); } });
   const splat = new THREE.Sprite(new THREE.SpriteMaterial({ map: splatMap, transparent: true, depthTest: false, depthWrite: false, fog: false, opacity: 0 })); splat.renderOrder = 99; root.add(splat); let splatT = 9;
-  function lob(f: Friend, to: THREE.Vector3, hit: () => void) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), ballM); m.castShadow = true; const from = f.pos.clone().add(v(0, f.lift + 0.95, 0.1)); root.add(m); balls.push({ m, from, to, t: 0, d: 0.35 + from.distanceTo(to) * 0.07, hit }); hands.sound('whoosh'); }
+  function lob(f: Friend, to: THREE.Vector3, hit: () => void) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), ballM); m.castShadow = true; const from = f.pos.clone().add(v(0, f.lift + 0.95, 0.1)); root.add(m); balls.push({ m, from, to, t: 0, d: 0.35 + from.distanceTo(to) * 0.07, hit }); hands.sound('whoosh', SNOWBALL); }
 
   // ---- where they may go ----
   const US = new V(0, 1.6, 9.5), SANTA = new V(0, 2.2, 0);
@@ -367,7 +369,7 @@ export function createFriends(hands: Stagehands) {
       if (comet.rider) { const e = comet.rider; e.pos.copy(comet.pos).add(tmp.set(S(comet.yaw) * -0.06, 0, Math.cos(comet.yaw) * -0.06)); e.yaw = comet.yaw; e.lift = comet.lift + 0.93 + comet.cur.lift; }
       bit.forEach((b, i) => { if (b.life > 0) { b.life -= dt; b.v.y -= b.g * dt; b.p.addScaledVector(b.v, dt); if (b.p.y < 0.02) { b.p.y = 0.02; b.v.set(0, 0, 0); } } o3.position.copy(b.p); o3.scale.setScalar(Math.max(0, b.life / b.full)); o3.rotation.set(t * 3 + i, t * 2 + i, 0); o3.updateMatrix(); bits.setMatrixAt(i, o3.matrix); }); bits.instanceMatrix.needsUpdate = true;
       for (let i = floaters.length - 1; i >= 0; i--) { const s = floaters[i]; s.t += dt; s.m.position.y += dt * 0.38; s.m.position.x += S(s.t * 4 + i) * dt * 0.12; s.m.scale.setScalar(Math.min(1, s.t * 6) * Math.min(1, (1.7 - s.t) * 4) + 0.001); if (s.t > 1.7) { s.m.removeFromParent(); floaters.splice(i, 1); } }
-      for (let i = balls.length - 1; i >= 0; i--) { const b = balls[i]; b.t += dt / b.d; b.m.position.lerpVectors(b.from, b.to, Math.min(1, b.t)); b.m.position.y += S(Math.min(1, b.t) * PI) * 0.55; if (b.t >= 1) { puff(b.to, 26, SNOW, 1.7, 1, 5); hands.sound('pop'); b.hit(); b.m.geometry.dispose(); b.m.removeFromParent(); balls.splice(i, 1); } }
+      for (let i = balls.length - 1; i >= 0; i--) { const b = balls[i]; b.t += dt / b.d; b.m.position.lerpVectors(b.from, b.to, Math.min(1, b.t)); b.m.position.y += S(Math.min(1, b.t) * PI) * 0.55; if (b.t >= 1) { puff(b.to, 26, SNOW, 1.7, 1, 5); hands.sound('pop', SNOWBALL); b.hit(); b.m.geometry.dispose(); b.m.removeFromParent(); balls.splice(i, 1); } }
       splatT += dt; splat.visible = splatT < 3; if (splat.visible) { splat.position.set(0.12, -0.02 - Math.max(0, splatT - 0.7) * 0.09, -1).applyMatrix4(hands.camera.matrixWorld); splat.scale.setScalar(0.42 * Math.min(1, 0.5 + splatT * 8)); splat.material.opacity = Math.min(1, (3 - splatT) * 0.8); }
     },
     dispose() { root.removeFromParent(); disposeTree(root); signShape.dispose(); },

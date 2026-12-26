@@ -85,11 +85,11 @@ function noise(at: number, len: number, freq: number, vol: number, q = 1) {
   s.connect(f).connect(g).connect(sfx); s.start(at);
 }
 export const fx = {
-  sparkle() { if (!unlocked()) return; const t = audio().currentTime; [1568, 1976, 2349, 3136, 3951].forEach((f, i) => bell(f, t + i * 0.06, 0.7, 0.09, sfx)); },
-  sleigh() { if (!unlocked()) return; const t = audio().currentTime; for (let i = 0; i < 6; i++) { noise(t + i * 0.13, 0.09, 7200, i % 2 ? 0.28 : 0.5, 3); bell(3520 + Math.random() * 500, t + i * 0.13, 0.13, 0.03, sfx); } },
+  sparkle(_loud = 1) { if (!unlocked()) return; const t = audio().currentTime; [1568, 1976, 2349, 3136, 3951].forEach((f, i) => bell(f, t + i * 0.06, 0.7, 0.09, sfx)); },
+  sleigh(_loud = 1) { if (!unlocked()) return; const t = audio().currentTime; for (let i = 0; i < 6; i++) { noise(t + i * 0.13, 0.09, 7200, i % 2 ? 0.28 : 0.5, 3); bell(3520 + Math.random() * 500, t + i * 0.13, 0.13, 0.03, sfx); } },
   hammer() { if (!unlocked()) return; const t = audio().currentTime; for (const d of [0, 0.19, 0.38]) { noise(t + d, 0.05, 2600, 0.4, 4); bell(1900 + Math.random() * 300, t + d, 0.12, 0.05, sfx, 'triangle'); } },
-  pop() { if (!unlocked()) return; const c = audio(), t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.09); g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13); o.connect(g).connect(sfx); o.start(t); o.stop(t + 0.14); },
-  whoosh() { if (unlocked()) noise(audio().currentTime, 0.8, 700, 0.7, 0.7); },
+  pop(loud = 1) { if (!unlocked()) return; const c = audio(), t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.09); g.gain.setValueAtTime(0.28 * loud, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13); o.connect(g).connect(sfx); o.start(t); o.stop(t + 0.14); },
+  whoosh(loud = 1) { if (unlocked()) noise(audio().currentTime, 0.8, 700, 0.7 * loud, 0.7); },
   boom() { if (!unlocked()) return; const t = audio().currentTime; noise(t, 0.5, 130, 1.1, 0.6); for (let i = 0; i < 5; i++) noise(t + 0.12 + Math.random() * 0.5, 0.05, 4200 + Math.random() * 2500, 0.12, 3); },
   oops() { if (!unlocked()) return; const t = audio().currentTime; bell(392, t, 0.4, 0.13, sfx, 'triangle'); bell(294, t + 0.17, 0.6, 0.13, sfx, 'triangle'); },
   listen() { if (!unlocked()) return; const t = audio().currentTime; bell(988, t, 0.2, 0.07, sfx); bell(1319, t + 0.07, 0.25, 0.07, sfx); },

@@ -1,7 +1,7 @@
 export const SCENES = ['village', 'workshop', 'factory', 'castle', 'beach', 'space', 'shanghai'] as const;
 /** Rooms: no sky, no snow, no fireworks. */
 export const INDOORS: readonly string[] = ['workshop', 'factory'];
-/** Santa's own places, which he strolls between when nobody needs him. */
+/** Santa's own places. He wanders everywhere, but here most, and he may leave these even when guests chose them. */
 export const HOMES = ['village', 'workshop', 'factory', 'castle'] as const;
 export const TIMES = ['night', 'dawn', 'day', 'sunset'] as const;
 export const ANIMS = ['wave', 'laugh', 'dance', 'nod', 'shrug', 'point', 'facepalm', 'spin',
@@ -38,7 +38,9 @@ export interface Mood { time: TimeName; fog: number; snow: number; light: string
 export interface Outfit { suit: string; glasses: (typeof GLASSES)[number] }
 export interface PropItem { id: string; kind: PropName; spot: SpotName }
 export interface EffectItem { name: string; version: number }
-export interface World { scene: SceneName; mood: Mood; outfit: Outfit; props: PropItem[]; effects: EffectItem[] }
+export interface World { scene: SceneName; mood: Mood; outfit: Outfit; props: PropItem[]; effects: EffectItem[];
+  /** Set while Santa is somewhere he wandered to by himself, with the mood to go back to. Null when guests chose the place. */
+  strolled: { mood: Mood } | null }
 
 export const OPENING: World = {
   scene: 'village',
@@ -46,6 +48,7 @@ export const OPENING: World = {
   outfit: { suit: '#a30d1c', glasses: 'none' },
   props: [{ id: 'p0', kind: 'tree', spot: 'left' }, { id: 'p1', kind: 'presents', spot: 'front_left' }],
   effects: [],
+  strolled: null,
 };
 
 export type JobState = 'queued' | 'working' | 'live' | 'failed';

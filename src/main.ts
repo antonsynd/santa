@@ -48,13 +48,19 @@ const hands = {
   obstacles: () => props.root.children.map((c) => c.position).filter((p) => p.y < 1),
   santaAt: () => santa.group.position,
   santa(what: 'laugh' | 'look' | 'stay') { if (what === 'stay') santa.stay(); if (what === 'laugh' && ph !== 'listening') santa.play('laugh'); },
-  sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh') { sound.fx[what](); },
+  sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh', loud = 1) { sound.fx[what](loud); },
 };
 let friends = createFriends(hands);
 stage.scene.add(friends.root);
 const roamer = { santa: () => santa, friends: () => friends, props: hands.obstacles, wide: () => Math.min(1.1, stage.camera.aspect / 1.78), hoho: () => net.send({ t: 'hoho' }), travel };
-/** He strolls between his own places, but never away from somewhere a guest took him. A guest's choice also stands for ten minutes. */
-function travel() { const now = HOMES.find((s) => s === shown); if (!now || performance.now() < stayUntil) return; const rest = HOMES.filter((s) => s !== now); strolling = true; setTimeout(() => { strolling = false; }, 6000); net.send({ t: 'wander', to: rest[Math.floor(Math.random() * rest.length)] }); }
+/** He strolls anywhere, his own places most. He leaves the beach, space or Shanghai only if he wandered there himself, and any place a guest just chose is kept for ten minutes. */
+function travel() {
+  const mine = (s: SceneName) => (HOMES as readonly string[]).includes(s);
+  if (!shown || !(world.strolled || mine(shown)) || performance.now() < stayUntil) return;
+  const rest = SCENES.filter((s) => s !== shown).flatMap((s) => mine(s) ? [s, s] : [s]);
+  strolling = true; setTimeout(() => { strolling = false; }, 6000);
+  net.send({ t: 'wander', to: rest[Math.floor(Math.random() * rest.length)] });
+}
 let roam = createRoam(roamer);
 let strolling = false, stayUntil = 0;
 let backdrop: Backdrop | null = null, shown: SceneName | null = null;

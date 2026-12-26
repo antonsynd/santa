@@ -1,10 +1,17 @@
 import { existsSync, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
-import { OPENING, type EffectItem, type SceneName, type World } from '../shared/types.ts';
+import { OPENING, type EffectItem, type Mood, type SceneName, type World } from '../shared/types.ts';
 import { check } from './check.ts';
 import { EFFECTS, STATE } from './config.ts';
 
 const FILE = `${STATE}world.json`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Every place has weather that suits it. What a guest has just asked for wins. */
+export function moodFor(scene: SceneName, m: Mood, keep: { time?: boolean; snow?: boolean; fog?: boolean } = {}): Mood {
+  if (scene === 'beach') return { ...m, time: m.time === 'night' && !keep.time ? 'sunset' : m.time, snow: keep.snow ? m.snow : 0, fog: keep.fog ? m.fog : 0.15 };
+  if (scene === 'village' || scene === 'shanghai' || scene === 'castle') return { ...m, time: keep.time ? m.time : 'night', snow: keep.snow ? m.snow : Math.max(m.snow, 0.35), fog: keep.fog ? m.fog : 0.35 };
+  return m;
+}
 
 /** The one true copy of what is on stage. The page only ever mirrors it. */
 export class WorldStore {
@@ -54,7 +61,16 @@ export class WorldStore {
     return true;
   }
   /** Santa strolled somewhere else by himself. Not a guest's change, so undo neither sees it nor takes them back. */
-  wander(to: SceneName) { const from = this.now.scene; if (from === to) return; this.now.scene = to; for (let i = this.past.length - 1; i >= 0 && this.past[i].world.scene === from; i--) this.past[i].world.scene = to; this.save(); }
+  wander(to: SceneName) {
+    const from = this.now.scene; if (from === to) return;
+    const go = (w: World) => {
+      // back to the mood from before his stroll, unless a guest changed it on the way
+      const m = w.strolled && same(w.mood, moodFor(w.scene, w.strolled.mood)) ? w.strolled.mood : w.mood;
+      w.scene = to; w.strolled = { mood: m }; w.mood = moodFor(to, m);
+    };
+    go(this.now); for (let i = this.past.length - 1; i >= 0 && this.past[i].world.scene === from; i--) go(this.past[i].world);
+    this.save();
+  }
   undo() { const p = this.past.pop(); if (!p) return false; this.now = p.world;
     for (const e of this.now.effects) { const was = this.originals.get(`${e.name}@${e.version}`); if (was !== undefined && was !== this.source(e.name)) writeFileSync(`${EFFECTS}${e.name}.js`, was); }
     this.now.effects = this.now.effects.filter((e) => this.load(e.name)); this.save(); return true;
@@ -77,6 +93,6 @@ export class WorldStore {
   message() { return { t: 'world' as const, world: this.now, sources: Object.fromEntries(this.now.effects.map((e) => [e.name, this.sources.get(e.name) ?? ''])) }; }
   describe() {
     const w = this.now;
-    return JSON.stringify({ scene: w.scene, mood: w.mood, santa: w.outfit, props: w.props.map((p) => `${p.kind} (${p.spot})`), effects_on_stage: w.effects.map((e) => e.name), saved_effects_you_can_replay: this.saved().filter((n) => !w.effects.some((e) => e.name === n)) });
+    return JSON.stringify({ scene: w.scene, how_you_got_here: w.strolled ? 'you wandered here by yourself' : 'the guests chose it, or it is where the party began', mood: w.mood, santa: w.outfit, props: w.props.map((p) => `${p.kind} (${p.spot})`), effects_on_stage: w.effects.map((e) => e.name), saved_effects_you_can_replay: this.saved().filter((n) => !w.effects.some((e) => e.name === n)) });
   }
 }

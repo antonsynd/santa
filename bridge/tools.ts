@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { ANIMS, COPY, FRIEND_ACTS, FRIENDS, GLASSES, INDOORS, MUSIC, PARTIES, PROPS, SCENES, SPOTS, TIMES, WALKS, type AnimName, type Cast, type CopyMove, type FriendAct, type Job, type MusicMove, type Party, type WalkTo } from '../shared/types.ts';
-import type { WorldStore } from './world.ts';
+import { moodFor, type WorldStore } from './world.ts';
 
 export interface Crew {
   world: WorldStore;
@@ -26,7 +26,7 @@ export function hostTools(c: Crew) {
   const w = c.world;
   const done = (changed: boolean, text: string) => say(changed ? text : 'Nothing changed: it was already like that.');
   s.registerTool('set_scene', { description: 'Switch the whole backdrop. village: snowy street. workshop: cosy room with a fireplace. factory: your toy factory, with a conveyor belt and a wrapping machine. castle: your home at the North Pole, with polar bears. beach, space and shanghai are trips.', inputSchema: { scene: z.enum(SCENES) } }, async ({ scene }) =>
-    done(w.change(c.group(), (x) => { x.scene = scene; const keep = choices(c.group()), m = x.mood; if (scene === 'beach') x.mood = { ...m, time: m.time === 'night' && !keep.time ? 'sunset' : m.time, snow: keep.snow ? m.snow : 0, fog: keep.fog ? m.fog : 0.15 }; if (scene === 'village' || scene === 'shanghai' || scene === 'castle') x.mood = { ...m, time: keep.time ? m.time : 'night', snow: keep.snow ? m.snow : Math.max(m.snow, 0.35), fog: keep.fog ? m.fog : 0.35 }; }), `The backdrop is now ${scene}. Mood: ${JSON.stringify(w.now.mood)}.`));
+    done(w.change(c.group(), (x) => { x.scene = scene; x.strolled = null; x.mood = moodFor(scene, x.mood, choices(c.group())); }), `The backdrop is now ${scene}. Mood: ${JSON.stringify(w.now.mood)}.`));
   s.registerTool('set_mood', { description: 'Change time of day, fog, snowfall or light color. Leave out what should stay. Time of day and snow do not show in the workshop, the factory or space.', inputSchema: { time: z.enum(TIMES).optional(), fog: z.number().min(0).max(1).optional(), snow: z.number().min(0).max(1).optional().describe('0 none, 0.5 gentle, 1 blizzard'), light: color.or(z.literal('normal')).optional().describe('Tint for the whole scene, or normal') } }, async (a) =>
     done(w.change(c.group(), (x) => { const keep = choices(c.group()); keep.time ||= !!a.time; keep.snow ||= a.snow !== undefined; keep.fog ||= a.fog !== undefined; x.mood = { time: a.time ?? x.mood.time, fog: a.fog ?? x.mood.fog, snow: a.snow ?? x.mood.snow, light: a.light === undefined ? x.mood.light : a.light === 'normal' ? null : a.light }; }), `Mood is now ${JSON.stringify(w.now.mood)}.${[...INDOORS, 'space'].includes(w.now.scene) && (a.snow || a.time) ? ` But it never snows in the ${w.now.scene}, and time of day does not show there, so nobody sees that part. Offer to change the scene.` : ''}`));
   s.registerTool('play_animation', { description: 'Move your own body: a gesture, a pose or a dance. Dances last 5 to 8 seconds. Several calls in one turn play one after another, as a routine.', inputSchema: { name: z.enum(ANIMS) } }, async ({ name }) => { c.animate(name); return say(`You do the ${name}.`); });
