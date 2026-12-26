@@ -28,9 +28,11 @@ export function level() {
 }
 
 // ---- Santa's voice: sentences play back to back ----
+/** How loud he is when nobody asked him anything, next to 1 for an answer. */
+const SOFT = 0.5;
 export type Speaker = 'santa' | FriendName;
 const PITCH: Record<Speaker, number> = { santa: 1, pip: 1.24, juniper: 1.17, comet: 0.86 };
-let queue: { text: string; buffer: AudioBuffer | null; turn: number; who: Speaker }[] = [], who: Speaker = 'santa';
+let queue: { text: string; buffer: AudioBuffer | null; turn: number; who: Speaker; soft: boolean }[] = [], who: Speaker = 'santa';
 /** Whose voice is playing now. */
 export const speaker = () => who;
 let now: { src: AudioBufferSourceNode | null; timer: number } | null = null;
@@ -38,13 +40,13 @@ let onLine: (text: string, who: Speaker) => void = () => {}, onQuiet: () => void
 let epoch = 0, decoding: Promise<void> = Promise.resolve();
 export function onVoice(line: typeof onLine, quiet: typeof onQuiet) { onLine = line; onQuiet = quiet; }
 export const speaking = () => now !== null || queue.length > 0;
-export function say(turn: number, text: string, b64: string | null, by: Speaker = 'santa') {
+export function say(turn: number, text: string, b64: string | null, by: Speaker = 'santa', soft = false) {
   const mine = epoch;
   decoding = decoding.then(async () => {
     let buffer: AudioBuffer | null = null;
     if (b64) try { buffer = await audio().decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer); } catch { /* the caption still shows */ }
     if (mine !== epoch) return;
-    queue.push({ turn, text, buffer, who: by });
+    queue.push({ turn, text, buffer, who: by, soft });
     if (!now) next();
   });
 }
@@ -55,7 +57,7 @@ function next() {
   // `now` is set before onLine, because the page asks speaking() from inside it
   if (!q.buffer || !unlocked()) { now = { src: null, timer: window.setTimeout(next, 900 + q.text.length * 45) }; onLine(q.text, q.who); return; }
   const src = audio().createBufferSource();
-  src.buffer = q.buffer; src.connect(voice);
+  src.buffer = q.buffer; const g = audio().createGain(); g.gain.value = q.soft ? SOFT : 1; src.connect(g).connect(voice);
   src.onended = () => { if (now?.src === src) next(); };
   now = { src, timer: 0 };
   src.playbackRate.value = PITCH[q.who];
@@ -108,7 +110,7 @@ export const musicPlaying = () => musicOn;
 export function toggleMusic(on = !musicOn) { musicOn = on; if (on) { due = audio().currentTime + 0.2; note = 0; } duck(ducked); return on; }
 /** 1 is the usual volume. */
 export function carolVolume(k: number) { carolLevel = k; duck(ducked); }
-export function duck(d: boolean) { ducked = d; if (ctx) music.gain.setTargetAtTime(!musicOn ? 0 : (d ? 0.025 : 0.15) * carolLevel, ctx.currentTime, 0.18); }
+export function duck(d: boolean) { ducked = d; if (ctx) music.gain.setTargetAtTime(!musicOn ? 0 : (d ? 0.025 : 0.2) * carolLevel, ctx.currentTime, 0.18); }
 const pump = window.setInterval(() => {
   if (!musicOn || !unlocked()) return;
   const c = audio();

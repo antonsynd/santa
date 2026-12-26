@@ -19,7 +19,7 @@ export function createMusic(host: HTMLElement, on: { fallback(play: boolean): vo
   const box = document.createElement('div'); box.className = 'jukebox'; host.append(box);
   const post = (m: object) => frame?.contentWindow?.postMessage(JSON.stringify({ ...m, id: 1, channel: 'widget' }), HOME);
   const tell = (func: string, ...args: unknown[]) => post({ event: 'command', func, args });
-  const goal = () => !wanted ? 0 : quiet === 'full' ? loud * 0.75 : quiet === 'talking' ? loud * 0.3 : loud * 0.12;
+  const goal = () => !wanted ? 0 : quiet === 'full' ? loud : quiet === 'talking' ? loud * 0.3 : loud * 0.12;
 
   function close() { clearInterval(hello); clearTimeout(patience); frame?.remove(); frame = null; heard = playing = false; level = 0; }
   /** A player that has not started after a while is not going to. Nobody is waiting for it when the music is off. */

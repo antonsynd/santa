@@ -29,12 +29,13 @@ function addLine(role: ChatLine['role'], text: string) { const l = { id: ++lineI
 // ---- Santa's turn: text streams in, sentences go out as sound ----
 let turn = 0, epoch = 0, hostWorking = false, pageQuiet = true, listener: Listener | null = null, standby: Standby | null = null;
 let voice: Promise<void> = Promise.resolve(), reading = new AbortController(), spoken: ChatLine | null = null, askedAt = 0, firstSound = false;
+let asked = false; // a guest started this turn, rather than news from the stage
 const notes: string[] = [];
 
 /** Queues one spoken line, for Santa or for one of his friends. */
 function utter(text: string, who?: FriendName) {
   if (!/[\p{L}\p{N}]/u.test(text)) return; // a lone dash is Santa choosing to say nothing
-  const mine = epoch;
+  const mine = epoch, soft = !asked;
   if (who) { chat.push({ id: ++lineId, role: 'santa', text, who }); if (chat.length > 40) chat.shift(); send({ t: 'chat', lines: chat }); spoken = null; }
   else if (spoken) { spoken.text += (/[\u3400-\u9fff。！？]$/.test(spoken.text) ? '' : ' ') + text; send({ t: 'chat', lines: chat }); } else spoken = addLine('santa', text);
   const sound = up.speech ? speak(text, 30_000, reading.signal, who).catch((e) => { if (mine === epoch) console.error('[voice]', e.message); return null; }) : Promise.resolve(null);
@@ -43,7 +44,7 @@ function utter(text: string, who?: FriendName) {
     if (mine !== epoch) return;
     if (!firstSound) { firstSound = true; log(`Santa spoke ${((Date.now() - askedAt) / 1000).toFixed(1)}s after the question`); }
     pageQuiet = false;
-    send({ t: 'say', turn, text, audio, who });
+    send({ t: 'say', turn, text, audio, who, soft });
   });
 }
 const sentences = new Sentences((text) => utter(text));
@@ -64,7 +65,7 @@ const host = new Brain('host', HOST_MODEL, 'low', {
 
 function ask(text: string, fromGuest: boolean) {
   if (host.busy) interrupt();
-  turn++; hostWorking = true; spoken = null; askedAt = Date.now(); firstSound = false;
+  turn++; hostWorking = true; asked = fromGuest; spoken = null; askedAt = Date.now(); firstSound = false;
   if (fromGuest) addLine('guest', text);
   const extra = notes.splice(0).map((n) => `[Stage note] ${n}`);
   send({ t: 'turn', turn, state: 'start' });
@@ -88,7 +89,7 @@ async function hoho(tries = 5) {
   const text = HOHO.filter((h) => h !== lastHo)[Math.floor(Math.random() * (HOHO.length - 1))], mine = epoch;
   try { if (!hohos.has(text)) hohos.set(text, await speak(text)); } catch { return; }
   if (mine !== epoch || !free()) return;
-  lastHo = text; pageQuiet = false; send({ t: 'say', turn, text, audio: hohos.get(text)! });
+  lastHo = text; pageQuiet = false; send({ t: 'say', turn, text, audio: hohos.get(text)!, soft: true });
 }
 /** Stage news waits for a gap in the conversation, then Santa brings it up himself. */
 let gap: NodeJS.Timeout | null = null;

@@ -204,7 +204,7 @@ function receive(m: ToPage) {
     case 'transcript':
       { const all = m.committed + m.tentative; if (all !== lastText) { lastText = all; textAt = performance.now(); } if (woken && listening) spokeUp = !!question(all); }
       ui.heard(m.committed, m.tentative, m.final); if (m.final && !m.committed) { thinking = false; ui.toast('Santa didn’t catch that', 2200); refresh(); } break;
-    case 'say': if (!listening) { sound.say(m.turn, m.text, m.audio, m.who); } break;
+    case 'say': if (!listening) { sound.say(m.turn, m.text, m.audio, m.who, m.soft); } break;
     case 'turn': thinking = m.state === 'start'; refresh(); break;
     case 'chat': saved.chat = m; ui.chat(m.lines); break;
     case 'jobs': saved.jobs = m; ui.jobs(m.jobs); friends.work(m.jobs.some((j) => j.state === 'working')); break;

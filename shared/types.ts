@@ -52,7 +52,7 @@ export type Body = 'think' | 'cast' | 'hammer' | 'look' | 'idle';
 export type ToPage =
   | { t: 'world'; world: World; sources: Record<string, string> }
   | { t: 'transcript'; committed: string; tentative: string; final: boolean }
-  | { t: 'say'; turn: number; text: string; audio: string | null; who?: FriendName }
+  | { t: 'say'; turn: number; text: string; audio: string | null; who?: FriendName; soft?: boolean }
   | { t: 'turn'; turn: number; state: 'start' | 'end' }
   | { t: 'chat'; lines: ChatLine[] }
   | { t: 'jobs'; jobs: Job[] }
