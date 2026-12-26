@@ -3,7 +3,7 @@ import { watch, writeFileSync } from 'node:fs';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { onlyStop } from '../shared/wake.ts';
-import { HOMES, SCENES, type Body, type ChatLine, type FriendName, type Job, type SceneName, type ToBridge, type ToPage } from '../shared/types.ts';
+import { HOMES, SCENES, type Body, type ChatLine, type Guest, type Job, type SceneName, type ToBridge, type ToPage } from '../shared/types.ts';
 import { Brain } from './brain.ts';
 import { check } from './check.ts';
 import { ELF_MODEL, HOST_MODEL, MODELS_READY, PAGE_ORIGINS, PORT, ROOT } from './config.ts';
@@ -33,9 +33,10 @@ let voice: Promise<void> = Promise.resolve(), reading = new AbortController(), s
 const NEWS = 0.5, HO = 0.25;
 let asked = false; // a guest started this turn, rather than news from the stage
 const notes: string[] = [];
+let aside: string | null = null; // worth knowing, but not worth speaking up about
 
 /** Queues one spoken line, for Santa or for one of his friends. */
-function utter(text: string, who?: FriendName) {
+function utter(text: string, who?: Guest) {
   if (!/[\p{L}\p{N}]/u.test(text)) return; // a lone dash is Santa choosing to say nothing
   const mine = epoch, loud = asked ? 1 : NEWS;
   if (who) { chat.push({ id: ++lineId, role: 'santa', text, who }); if (chat.length > 40) chat.shift(); send({ t: 'chat', lines: chat }); spoken = null; }
@@ -69,6 +70,7 @@ function ask(text: string, fromGuest: boolean) {
   if (host.busy) interrupt();
   turn++; hostWorking = true; asked = fromGuest; spoken = null; askedAt = Date.now(); firstSound = false;
   if (fromGuest) addLine('guest', text);
+  if (aside) notes.push(aside); aside = null;
   if (strolled === world.now.scene) notes.push(`While nobody needed you, you wandered off to the ${strolled} by yourself; no guest asked for it. That is where you all are now. You like to wander, so there is no need to apologise or to go back unless someone asks.`); strolled = null;
   const extra = notes.splice(0).map((n) => `[Stage note] ${n}`);
   send({ t: 'turn', turn, state: 'start' });
@@ -99,6 +101,18 @@ function wander(to: SceneName) {
   const mayLeave = !!world.now.strolled || (HOMES as readonly string[]).includes(world.now.scene);
   if (hostWorking || listener || standby?.hearing || jobs.some((j) => j.state === 'queued' || j.state === 'working') || !SCENES.includes(to) || !mayLeave) return;
   log('strolled to', to); world.wander(to); strolled = to;
+}
+/** Mrs. Claus pops in or goes home by herself, but only in a quiet moment. If guests invited her, she stays until they say otherwise. */
+const HELLO = ["Don't mind me, I only came for the cookies.", 'There you all are! What a lovely party.', 'I heard laughing, so I had to come and look.', 'Has he been behaving himself?', '大家好呀，我来看看热闹。'], BYE = ["Right, I've got something in the oven. Have fun!", "I'll leave you to it. Don't let him eat everything.", '我先回去看看锅，你们玩得开心！'];
+async function dropBy(here: boolean) {
+  if (hostWorking || listener || standby?.hearing || !pageQuiet || (here ? world.now.missus !== null : world.now.missus !== 'dropped_in')) return;
+  log(here ? 'Mrs. Claus dropped in' : 'Mrs. Claus went home'); world.dropBy(here);
+  aside = here ? 'Mrs. Claus has just dropped in by herself. She is at your side.' : 'Mrs. Claus has gone home again by herself.';
+  const text = (here ? HELLO : BYE)[Math.floor(Math.random() * (here ? HELLO : BYE).length)], mine = epoch;
+  try { if (!hohos.has(text)) hohos.set(text, await speak(text, 30_000, undefined, 'mrs_claus')); } catch { return; }
+  await new Promise((r) => setTimeout(r, here ? 3500 : 100));
+  if (mine !== epoch || hostWorking || listener || standby?.hearing || !pageQuiet || !up.speech) return;
+  pageQuiet = false; send({ t: 'say', turn, text, audio: hohos.get(text)!, who: 'mrs_claus', loud: 0.35 });
 }
 /** Stage news waits for a gap in the conversation, then Santa brings it up himself. */
 let gap: NodeJS.Timeout | null = null;
@@ -171,7 +185,7 @@ async function publish(name: string, source: string) {
 }
 
 // ---- tools and hooks over HTTP ----
-const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }), celebrate: (kind) => send({ t: 'celebrate', kind }), music: (what) => send({ t: 'music', what }), walk: (where) => send({ t: 'walk', where }), copy: (what) => send({ t: 'copy', what }), friend(who, act, line) { if (host.cutOff) return; if (act) send({ t: 'friend', who, act }); if (line && hostWorking) { sentences.flush(); utter(line, who === 'elves' || who === 'everyone' ? 'pip' : who); } } });
+const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }), celebrate: (kind) => send({ t: 'celebrate', kind }), music: (what) => send({ t: 'music', what }), walk: (where) => send({ t: 'walk', where }), copy: (what) => send({ t: 'copy', what }), missus(move, line) { if (host.cutOff) return; if (move) send({ t: 'missus', move }); if (line && hostWorking) { sentences.flush(); utter(line, 'mrs_claus'); } }, friend(who, act, line) { if (host.cutOff) return; if (act) send({ t: 'friend', who, act }); if (line && hostWorking) { sentences.flush(); utter(line, who === 'elves' || who === 'everyone' ? 'pip' : who); } } });
 const hostCrew = crew(() => `turn:${turn}`), elfCrew = crew(() => `job:${job?.id ?? 0}`);
 
 async function readBody(req: IncomingMessage) { const b: Buffer[] = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2e6) throw new Error('too big'); b.push(c); } return Buffer.concat(b).toString(); }
@@ -230,6 +244,7 @@ wss.on('connection', (ws: WebSocket) => {
       case 'interrupt': interrupt(); break;
       case 'hoho': void hoho(); break;
       case 'wander': wander(m.to); break;
+      case 'missus': dropBy(m.here); break;
       case 'camera': log('camera:', m.problem); note(m.problem.slice(0, 300)); break;
       case 'quiet': pageQuiet = true; soon(); break;
       case 'undo': world.undo(); break;

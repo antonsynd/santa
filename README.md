@@ -31,6 +31,7 @@ Pressing the button while Santa talks cuts him off. The wake word pauses while h
 | 9, 0 | | fireworks, confetti |
 | W | | wake word on or off |
 | L | | hide the chat log |
+| G | | a random gag |
 | C | | Santa copies you, on or off |
 | R | | teach him a dance |
 | V | | show the music player |
@@ -49,6 +50,14 @@ Santa can follow a guest through the webcam. "Santa, copy my moves" mirrors you 
 The camera is only on while the stick figure is on screen, and it switches off by itself after 40 seconds with nobody in view. Pictures are read in the page's memory by [MediaPipe](https://ai.google.dev/edge/mediapipe) (Apache 2.0) and are never saved or sent. MediaPipe would normally report usage statistics to Google; `src/pose-worker.ts` and the page's security policy block that.
 
 He also knows about 40 poses and dances, from the dab to the worm. Ask for one, or for a routine.
+
+## Mrs. Claus
+
+"Santa, invite Mrs. Claus" or "Hey Mrs. Claus" ("嘿，圣诞奶奶"). She stands at his side, answers in her own voice, dances with him, hugs, kisses or scolds him, and rolls her eyes at his farts. If guests invited her, she stays until someone asks her to leave. Every 6 to 10 minutes she may also drop in by herself for two to four minutes. She lives in `src/missus.ts` and shares Santa's bones and moves.
+
+## Gags
+
+"Santa, fart!" There are 24 gags with their own sounds and props: farts and a rocket fart, burps, sneezes, hiccups, a banana peel, a pie in the face, a spicy hotpot, a chicken that lays a golden egg, and more. He also strips to long johns or heart-print boxers when asked, and no further. The moves are in `src/santa.ts`, the props and timing in `src/gags.ts`, the noises in `src/silly.ts`. All the sounds are made in code.
 
 ## When nobody needs him
 

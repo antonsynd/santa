@@ -347,6 +347,8 @@ export function createFriends(hands: Stagehands) {
     greet(who: FriendName, from: THREE.Vector3) { const f = all.find((q) => q.name === who)!; if (f.asked && f.busy) return; stop(f); f.steps.push({ act: f.isElf ? 'wave' : 'shake', secs: 1.8, face: from.clone() }, { act: 'laugh', secs: 1.6, face: from.clone() }); },
     /** He started dancing, so whoever is free dances along. */
     join() { for (const f of all) if (!f.away && !(f.asked && f.busy)) { stop(f); f.asked = false; f.steps.push({ act: f.isElf ? 'dance' : 'shake', secs: f.isElf ? 5 : 1.5, face: 'us' }); } },
+    /** Something silly just happened, so whoever is free has a laugh. */
+    giggle() { for (const f of all) if (!f.away && !(f.asked && f.busy) && f.act?.name !== 'ride' && Math.random() < 0.8) { stop(f); f.steps.push({ act: 'laugh', secs: 1.6 + Math.random(), face: SANTA.clone() }); } },
     /** Everyone drops what they were asked to do. */
     halt() { cues = []; for (const f of all) if (f.asked) { stop(f); f.asked = false; f.next = 3 + Math.random() * 4; } },
     /** A guest clicked: whoever is under the pointer answers. */

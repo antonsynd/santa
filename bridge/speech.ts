@@ -1,5 +1,5 @@
 import { heardStop, afterWake, findWake } from '../shared/wake.ts';
-import type { FriendName } from '../shared/types.ts';
+import type { Guest } from '../shared/types.ts';
 import { SPEECH, STT_MODEL, TTS_MODEL } from './config.ts';
 
 const RATE = 16000;
@@ -196,7 +196,7 @@ export class Standby {
 }
 
 /** Everyone's voice, English then Mandarin. The page also shifts the friends' pitch, so they read at a matching pace. */
-const VOICE: Record<'santa' | FriendName, [string, string, number]> = { santa: ['am_santa', 'zm_yunxi', 1.04], pip: ['am_puck', 'zm_yunxia', 0.86], juniper: ['af_bella', 'zf_xiaoyi', 0.88], comet: ['am_fenrir', 'zm_yunjian', 1.12] };
+const VOICE: Record<'santa' | Guest, [string, string, number]> = { santa: ['am_santa', 'zm_yunxi', 1.04], pip: ['am_puck', 'zm_yunxia', 0.86], juniper: ['af_bella', 'zf_xiaoyi', 0.88], comet: ['am_fenrir', 'zm_yunjian', 1.12], mrs_claus: ['af_heart', 'zf_xiaoxiao', 0.96] };
 
 /** Splits only where the alphabet changes. Numbers go with the Chinese around them: "3个饺子" is one piece. */
 export function voiceRuns(text: string): string[] {
@@ -212,7 +212,7 @@ export function voiceRuns(text: string): string[] {
 }
 
 /** Kokoro reads one language at a time, so a mixed sentence is read in pieces, each in its own voice. */
-export async function speak(text: string, patience = 30_000, stop?: AbortSignal, who: 'santa' | FriendName = 'santa'): Promise<string> {
+export async function speak(text: string, patience = 30_000, stop?: AbortSignal, who: 'santa' | Guest = 'santa'): Promise<string> {
   const runs = voiceRuns(text);
   const parts: Buffer[] = [];
   for (const r of runs.length ? runs : [text]) parts.push(await read(r, CJK.test(r), patience, who, stop));
@@ -222,7 +222,7 @@ export async function speak(text: string, patience = 30_000, stop?: AbortSignal,
   head.writeUInt32LE(head.length - 4 + pcm.length, 4); size.writeUInt32LE(pcm.length);
   return Buffer.concat([head, size, pcm]).toString('base64');
 }
-async function read(text: string, zh: boolean, patience: number, who: 'santa' | FriendName, stop?: AbortSignal): Promise<Buffer> {
+async function read(text: string, zh: boolean, patience: number, who: 'santa' | Guest, stop?: AbortSignal): Promise<Buffer> {
   const r = await fetch(`${SPEECH}/v1/audio/speech`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, signal: stop ? AbortSignal.any([stop, AbortSignal.timeout(patience)]) : AbortSignal.timeout(patience),
     body: JSON.stringify({ model: TTS_MODEL, input: text, voice: VOICE[who][zh ? 1 : 0], lang_code: zh ? 'z' : 'a', speed: zh && who === 'santa' ? 1 : VOICE[who][2], response_format: 'wav' }),

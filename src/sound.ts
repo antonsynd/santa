@@ -1,4 +1,4 @@
-import type { FriendName } from '../shared/types.ts';
+import type { Guest } from '../shared/types.ts';
 /** All sound is synthesised here, so there are no samples to license. The carols are in the public domain. */
 let ctx: AudioContext | null = null;
 let master: GainNode, music: GainNode, sfx: GainNode, voice: GainNode, analyser: AnalyserNode;
@@ -16,6 +16,8 @@ export function audio() {
   }
   return ctx;
 }
+/** Where sound effects go. */
+export const effectsOut = () => { audio(); return sfx; };
 export const unlocked = () => ctx?.state === 'running';
 export const unlock = () => audio().resume();
 /** Loudness of Santa's voice right now, 0 to 1. */
@@ -28,8 +30,8 @@ export function level() {
 }
 
 // ---- Santa's voice: sentences play back to back ----
-export type Speaker = 'santa' | FriendName;
-const PITCH: Record<Speaker, number> = { santa: 1, pip: 1.24, juniper: 1.17, comet: 0.86 };
+export type Speaker = 'santa' | Guest;
+const PITCH: Record<Speaker, number> = { santa: 1, pip: 1.24, juniper: 1.17, comet: 0.86, mrs_claus: 0.97 };
 let queue: { text: string; buffer: AudioBuffer | null; turn: number; who: Speaker; loud: number }[] = [], who: Speaker = 'santa';
 /** Whose voice is playing now. */
 export const speaker = () => who;

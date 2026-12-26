@@ -8,6 +8,8 @@ export interface Stagecraft { santa(): Santa; friends(): Friends; props(): THREE
 
 const HABITS: AnimName[] = ['stretch', 'yawn', 'belly_pat', 'look_around', 'warm_hands', 'groove', 'groove', 'tiptoe', 'check_list', 'check_list', 'wave', 'clap'];
 const SHOWING_OFF: AnimName[] = ['twist', 'disco', 'floss', 'hula', 'moonwalk', 'flex', 'robot', 'swim', 'square_dance'];
+/** Now and then something slips out, quietly. */
+const OOPS: AnimName[] = ['fart', 'burp', 'hiccups', 'scratch_bum', 'scratch_bum', 'belly_jiggle', 'snore', 'eat_cookie', 'sneeze'];
 const any = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
 export function createRoam(on: Stagecraft) {
@@ -20,11 +22,13 @@ export function createRoam(on: Stagecraft) {
   }
   const tree = () => { const p = on.props().filter((q) => q.x < -1.5 && q.z < 0)[0]; return p ? at(p.x + 1.95, p.z + 0.6) : at(-1, 0); };
   function habit() { let h = any(HABITS); if (h === last) h = any(HABITS); last = h; on.santa().play(h); }
+  function oops() { let h = any(OOPS); if (h === last) h = any(OOPS); last = h; on.santa().play(h, false, 0.25); }
   function leave() { side = Math.random() < 0.7 ? 1 : -1; lastTrip = clock; awayUntil = clock + 9 + Math.random() * 5; on.santa().walk(at(side * 7.4 * on.wide(), -1.9)); }
 
   function whim() {
     const s = on.santa(), f = on.friends(), r = Math.random(), home = Math.hypot(s.group.position.x, s.group.position.z) < 0.4;
     if (!home && r < 0.3) { s.walk(at(0, 0)); return; }
+    if (r < 0.06) { oops(); return; }
     if (r < 0.5) { habit(); return; }
     if (r < 0.68) { s.walk(somewhere(), false, () => { if (Math.random() < 0.6) habit(); }); return; }
     if (r < 0.76) { s.walk(tree(), false, () => { s.look(-0.8, 0.7, 3); s.play('belly_pat'); }); return; }

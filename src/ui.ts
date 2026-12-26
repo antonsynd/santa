@@ -1,10 +1,10 @@
-import type { ChatLine, FriendName, Job } from '../shared/types.ts';
+import type { ChatLine, Guest, Job } from '../shared/types.ts';
 
 export type Phase = 'offline' | 'ready' | 'listening' | 'thinking' | 'talking';
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const LABEL: Record<Phase, string> = { offline: 'Waking the North Pole', ready: 'Hold Space to talk', listening: 'Santa is listening', thinking: 'Santa is thinking', talking: 'Press Space to cut in' };
 
-export const NAMES: Record<FriendName, string> = { pip: 'Pip', juniper: 'Juniper', comet: 'Comet' };
+export const NAMES: Record<Guest, string> = { pip: 'Pip', juniper: 'Juniper', comet: 'Comet', mrs_claus: 'Mrs. Claus' };
 
 export function createUI(host: HTMLElement, on: { text(t: string): void; micDown(): void; micUp(): void }) {
   host.replaceChildren();
@@ -53,7 +53,7 @@ export function createUI(host: HTMLElement, on: { text(t: string): void; micDown
       heard.classList.toggle('on', !!(committed || tentative)); heard.classList.toggle('final', final);
       if (final) heardTimer = window.setTimeout(() => heard.classList.remove('on'), 4200);
     },
-    said(text: string, who: 'santa' | FriendName = 'santa') { clearTimeout(saidTimer); said.replaceChildren(...(who === 'santa' ? [] : [el('span', `by ${who}`, NAMES[who])]), text); said.classList.add('on'); },
+    said(text: string, who: 'santa' | Guest = 'santa') { clearTimeout(saidTimer); said.replaceChildren(...(who === 'santa' ? [] : [el('span', `by ${who}`, NAMES[who])]), text); said.classList.add('on'); },
     saidDone(ms = 2600) { clearTimeout(saidTimer); if (ms) saidTimer = window.setTimeout(() => said.classList.remove('on'), ms); else said.classList.remove('on'); },
     chat(lines: ChatLine[]) {
       log.replaceChildren(...lines.slice(-4).map((l) => { const p = el('p', `line ${l.who ?? l.role}`); const t = el('span'); t.append(el('b', '', l.role === 'guest' ? 'You' : l.who ? NAMES[l.who] : l.role === 'santa' ? 'Santa' : 'Elves'), l.text); p.append(t); return p; }));

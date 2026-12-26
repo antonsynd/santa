@@ -46,6 +46,7 @@ button:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
 .line b { margin-right: .5em; color: var(--brass); font-weight: 800; }
 .line.santa b { color: #ff9c92; }
 .line.pip b, .by.pip { color: #8ee6a0; } .line.juniper b, .by.juniper { color: #ffb3c4; } .line.comet b, .by.comet { color: #ffcf8f; }
+.line.mrs_claus b, .by.mrs_claus { color: #ff9fb0; }
 .by { display: block; font: 800 .5em/1.3 var(--text); }
 .line.note { color: #c5f0d8; } .line.note b { color: #7fe0ab; }
 

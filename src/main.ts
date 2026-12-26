@@ -2,7 +2,7 @@ import '@fontsource/mountains-of-christmas/700.css';
 import '@fontsource-variable/nunito';
 import './style.css';
 import * as THREE from 'three';
-import { ANIMS, HOMES, INDOORS, OPENING, SCENES, type SceneName, type ToPage, type World, type Party } from '../shared/types.ts';
+import { ANIMS, GAGS, HOMES, INDOORS, OPENING, SCENES, type SceneName, type ToPage, type World, type Party } from '../shared/types.ts';
 import { createStage, FPS } from './stage.ts';
 import { createSanta, type Attitude } from './santa.ts';
 import { createSnow } from './snow.ts';
@@ -15,6 +15,8 @@ import { createUI, type Phase } from './ui.ts';
 import { createInput, type Controls } from './input.ts';
 import { createFollow } from './follow.ts';
 import { createRoam } from './roam.ts';
+import { createGags } from './gags.ts';
+import { createMissus } from './missus.ts';
 import { createMusic, type Quiet } from './music.ts';
 import { createMic } from './mic.ts';
 import { connect } from './net.ts';
@@ -45,11 +47,14 @@ const shade = Object.assign(contact(3.2, 2.4, 0.3), { name: 'santa-shadow' });
 stage.scene.add(party.root, ...feet, shade);
 const hands = {
   camera: stage.camera as THREE.Camera,
-  obstacles: () => props.root.children.map((c) => c.position).filter((p) => p.y < 1),
+  obstacles: () => [...props.root.children.map((c) => c.position).filter((p) => p.y < 1), ...(missus.here ? [missus.her.group.position] : [])],
   santaAt: () => santa.group.position,
   santa(what: 'laugh' | 'look' | 'stay') { if (what === 'stay') santa.stay(); if (what === 'laugh' && ph !== 'listening') santa.play('laugh'); },
   sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh', loud = 1) { sound.fx[what](loud); },
 };
+const household = { santa: () => santa, props: () => props.root.children.map((c) => c.position).filter((p) => p.y < 1), wide: () => Math.min(1.1, stage.camera.aspect / 1.78), wish: (here: boolean) => net.send({ t: 'missus', here }) };
+let missus = createMissus(household);
+stage.scene.add(missus.root);
 let friends = createFriends(hands);
 stage.scene.add(friends.root);
 const roamer = { santa: () => santa, friends: () => friends, props: hands.obstacles, wide: () => Math.min(1.1, stage.camera.aspect / 1.78), hoho: () => net.send({ t: 'hoho' }), travel };
@@ -62,6 +67,9 @@ function travel() {
   net.send({ t: 'wander', to: rest[Math.floor(Math.random() * rest.length)] });
 }
 let roam = createRoam(roamer);
+const theatre = { santa: () => santa, audio: sound.audio, out: sound.effectsOut, ready: sound.unlocked, giggle: () => friends.giggle() };
+let gags = createGags(theatre);
+stage.scene.add(gags.root);
 let strolling = false, stayUntil = 0;
 let backdrop: Backdrop | null = null, shown: SceneName | null = null;
 
@@ -82,10 +90,11 @@ function apply(next: World, src: Record<string, string>) { return queue = queue.
 async function change(next: World, src: Record<string, string>) {
   if (shown && shown !== next.scene && booted) { if (!strolling) stayUntil = performance.now() + 600_000; await whiteout(); }
   world = next; sources = src;
-  setBackdrop(world.scene);
+  const moved = shown !== world.scene; setBackdrop(world.scene); if (moved) missus.settle();
+  missus.sync(world.missus, !booted);
   stage.setMood(world.mood); flurryGoal = 0;
   snow.amount = stage.snowAllowed ? world.mood.snow : 0;
-  santa.dress(world.outfit);
+  gags.dressed(world.outfit, booted); santa.dress(world.outfit);
   const at = props.sync(world.props);
   if (at && booted) { sound.fx.pop(); glance(at); }
   const fresh = await effects.sync(world, sources);
@@ -188,6 +197,7 @@ const controls: Controls = {
     if (i >= 0 && i < ANIMS.length) santa.play(ANIMS[i]);
     else if (k === '9') celebrate('fireworks');
     else if (k === '0') celebrate('confetti');
+    else if (k === 'g') santa.play(GAGS[Math.floor(Math.random() * GAGS.length)]);
     else if (k === 'm') ui.toast(music.toggle() ? 'Music on' : 'Music off', 1500);
     else if (k === '-' || k === '=' || k === '+') ui.toast(`Music ${music.louder(k === '-' ? -10 : 10)}%`, 1200);
     else if (k === 'w') { wakeOn = !wakeOn; localStorage.setItem('wake', wakeOn ? 'on' : 'off'); standby(); ui.toast(wakeOn ? 'Say “Hey Santa” any time' : 'Wake word off. Use the button', 2600); }
@@ -211,7 +221,7 @@ function receive(m: ToPage) {
   switch (m.t) {
     case 'world': void apply(m.world, m.sources).then(() => { booted = true; }); break;
     case 'wake': wake(); break;
-    case 'stop': if (listening) break; sound.hush(); thinking = false; waiting = null; ui.saidDone(0); ui.heard('', '', true); friends.halt(); santa.halt(); roam.hush(); void follow.do('stop'); ui.toast('OK, quiet now', 1500); refresh(); break;
+    case 'stop': if (listening) break; sound.hush(); thinking = false; waiting = null; ui.saidDone(0); ui.heard('', '', true); friends.halt(); santa.halt(); missus.halt(); gags.hush(); roam.hush(); void follow.do('stop'); ui.toast('OK, quiet now', 1500); refresh(); break;
     case 'transcript':
       { const all = m.committed + m.tentative; if (all !== lastText) { lastText = all; textAt = performance.now(); } if (woken && listening) spokeUp = !!question(all); }
       ui.heard(m.committed, m.tentative, m.final); if (m.final && !m.committed) { thinking = false; ui.toast('Santa didn’t catch that', 2200); refresh(); } break;
@@ -223,6 +233,7 @@ function receive(m: ToPage) {
     case 'walk': roam.send(m.where); break;
     case 'copy': if (m.what !== 'stop') roam.call(); void follow.do(m.what); break;
     case 'celebrate': celebrate(m.kind); friends.cheer(); break;
+    case 'missus': void queue.then(() => missus.do(m.move)); break;
     case 'friend': void queue.then(() => friends.do(m.who, m.act)); break; // after any scene change
     case 'music': if (m.what === 'on' || m.what === 'off') music.toggle(m.what === 'on'); else { if (m.what === 'louder' && !music.on) music.toggle(true); music.louder(m.what === 'louder' ? 18 : -18); } break;
     case 'body':
@@ -290,7 +301,8 @@ function frame(ms: number) {
   const dt = Math.min(0.1, (ms - last) / 1000); last = ms; T += dt;
   const who = sound.speaker(), loud = sound.speaking() ? sound.level() : 0;
   santa.mouth = who === 'santa' ? loud : 0;
-  if (who !== 'santa' && loud) friends.say(who, loud);
+  missus.say(who === 'mrs_claus' ? loud : 0);
+  if (who !== 'santa' && who !== 'mrs_claus' && loud) friends.say(who, loud);
   if (listening) {
     const v = mic.level; ui.level(v);
     floor += (Math.min(v, 0.12) - floor) * dt * (v < floor ? 4 : 0.25);
@@ -307,7 +319,7 @@ function frame(ms: number) {
   flicker = Math.max(0, flicker - dt * 1.6);
   santa.avoid = hands.obstacles(); roam.update(dt, started && ph === 'ready' && follow.mode === 'off');
   santa.copy = follow.update();
-  santa.update(dt, T);
+  santa.update(dt, T); gags.update(dt, T); missus.update(dt, T, started && ph === 'ready' && follow.mode === 'off');
   { const o = santa.offset, fade = santa.flat ? 0 : 1 / (1 + o.up * 2.2); feet.forEach((c, i) => { const s = i ? 0.34 : -0.34; c.position.x = o.x + s * Math.cos(o.yaw) + 0.1 * Math.sin(o.yaw); c.position.z = o.z - s * Math.sin(o.yaw) + 0.1 * Math.cos(o.yaw); c.material.opacity = 0.55 * fade; }); shade.position.x = o.x; shade.position.z = o.z; }
   snow.update(dt, T); props.update(dt, T); effects.update(dt, T); dust.update(dt); party.update(dt); friends.update(dt, T); breathe(dt);
   backdrop?.update(dt, T, flicker);
@@ -349,6 +361,8 @@ if (import.meta.hot) {
   import.meta.hot.accept('./celebrate.ts', (m) => { if (!m) return; party.dispose(); party = m.createCelebration(bang); stage.scene.add(party.root); });
   import.meta.hot.accept('./friends.ts', (m) => { if (!m) return; friends.dispose(); friends = m.createFriends(hands); stage.scene.add(friends.root); if (shown) friends.arrive(shown); if (ph && ph !== 'offline') friends.mood(ph); });
   import.meta.hot.accept('./follow.ts', (m) => { if (!m) return; const was = follow.mode; follow.dispose(); follow = m.createFollow(document.body, followEvents); if (was === 'follow') void follow.do('follow'); });
+  import.meta.hot.accept('./missus.ts', (m) => { if (!m) return; missus.dispose(); missus = m.createMissus(household); stage.scene.add(missus.root); missus.sync(world.missus, true); });
+  import.meta.hot.accept('./gags.ts', (m) => { if (!m) return; gags.dispose(); gags = m.createGags(theatre); gags.dressed(world.outfit, false); stage.scene.add(gags.root); });
   import.meta.hot.accept('./roam.ts', (m) => { if (m) roam = m.createRoam(roamer); });
   import.meta.hot.accept('./music.ts', (m) => { if (!m) return; const play = music.on; music.dispose(); music = m.createMusic(document.body, jukebox); music.toggle(play); if (ph) music.duck(HUSH[ph]); });
   import.meta.hot.accept('./effects.ts', (m) => { if (!m) return; effects.dispose(); effects = m.createEffects(stage, () => santa, sound.level, (name: string, error: string) => net.send({ t: 'effectCrashed', name, error })); void effects.sync(world, sources); });
@@ -365,4 +379,4 @@ if (import.meta.hot) {
 }
 
 // a handle for checks in the console and in scripts/check.ts
-Object.assign(window, { __santa: { get s() { return santa; }, stage, get music() { return music.state; }, get friends() { return friends; }, get follow() { return follow; }, get roam() { return roam; }, party: celebrate, get spoke() { return spokeUp; }, question, skip: () => { started = true; intro = 0; }, apply: (w: Partial<World>) => apply({ ...world, ...w }, sources), get world() { return world; }, get state() { return { phase: ph, online, listening, thinking, level: stage.level, fps: Math.round(1 / stage.frameTime), effects: effects.names(), draws: stage.renderer.info.render.calls }; } } });
+Object.assign(window, { __santa: { get s() { return santa; }, stage, get music() { return music.state; }, get friends() { return friends; }, get follow() { return follow; }, get roam() { return roam; }, get gags() { return gags; }, get missus() { return missus; }, party: celebrate, get spoke() { return spokeUp; }, question, skip: () => { started = true; intro = 0; }, apply: (w: Partial<World>) => apply({ ...world, ...w }, sources), get world() { return world; }, get state() { return { phase: ph, online, listening, thinking, level: stage.level, fps: Math.round(1 / stage.frameTime), effects: effects.names(), draws: stage.renderer.info.render.calls }; } } });

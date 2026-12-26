@@ -14,6 +14,8 @@ interface Pose {
   headX: number; headY: number; headZ: number; bodyX: number; bodyY: number; bodyZ: number; lift: number; belly: number;
   /** hop leaves the ground; x, y, z, rx and ry move all of him */
   hop: number; x: number; y: number; z: number; rx: number; ry: number;
+  /** gags: all of him bigger or smaller, a balloon head, a swollen middle, a red face, closed eyes, a head that turns right round, a hat that flies up */
+  size: number; big: number; fat: number; red: number; shut: number; spin: number; hat: number;
   brow: number; smile: number; L: Arm; R: Arm; legL: Leg; legR: Leg;
 }
 const arms = (): Arm => ({ out: 0.42, fwd: 0.18, twist: 0, bend: 0.55, swing: 0, k: 0, hand: [1, 1.2, 0.4], pole: [0.25, -1, -0.5] });
@@ -21,6 +23,7 @@ const arms = (): Arm => ({ out: 0.42, fwd: 0.18, twist: 0, bend: 0.55, swing: 0,
 function to(a: Arm, x: number, y: number, z: number, k: number, px = 0.25, py = -1, pz = -0.5) { a.hand = [x, y, z]; a.pole = [px, py, pz]; a.k = k; }
 const rest = (): Pose => ({
   headX: 0, headY: 0, headZ: 0, bodyX: 0, bodyY: 0, bodyZ: 0, lift: 0, belly: 0, brow: 0, smile: 0.4,
+  size: 0, big: 0, fat: 0, red: 0, shut: 0, spin: 0, hat: 0,
   hop: 0, x: 0, y: 0, z: 0, rx: 0, ry: 0, L: arms(), R: arms(), legL: { out: 0, fwd: 0 }, legR: { out: 0, fwd: 0 },
 });
 
@@ -28,6 +31,12 @@ const S = Math.sin, PI = Math.PI;
 const ease = (t: number, d: number, k = 0.25) => THREE.MathUtils.smoothstep(t, 0, k) * (1 - THREE.MathUtils.smoothstep(t, d - k, d));
 
 let laugh = 0;
+/** 0 before a, 1 after b. */
+const up = THREE.MathUtils.smoothstep;
+/** 1 between a and b, with soft edges. */
+const mid = (t: number, a: number, b: number, e = 0.2) => up(t, a, a + e) * (1 - up(t, b - e, b));
+/** Lies on his back, head to the left. */
+function flat(p: Pose, d: number) { p.ry += PI / 2 * d; p.rx -= PI / 2 * d; p.y += 0.98 * d; p.x += 1.85 * d; p.z += 0.5 * d; }
 /** Each clip bends the pose at time t. R is Santa's arm on screen right. */
 const CLIPS: Record<AnimName, { len: number; run(p: Pose, t: number, k: number): void }> = {
   wave: { len: 2.6, run(p, t, k) { p.R.out += 1.95 * k; p.R.fwd += 0.25 * k; p.R.bend = 0.2; p.R.swing = (0.35 + S(t * 11) * 0.45) * k; p.headZ += -0.12 * k; p.smile = 1; p.brow += 0.6 * k; } },
@@ -38,6 +47,38 @@ const CLIPS: Record<AnimName, { len: number; run(p: Pose, t: number, k: number):
   point: { len: 2.2, run(p, t, k) { p.R.out += 0.95 * k; p.R.fwd += 0.35 * k; p.R.bend = 0.55 - 0.45 * k; p.headY += 0.35 * k; p.bodyY += 0.15 * k; p.R.swing = S(t * 6) * 0.05 * k; p.brow += 0.5 * k; } },
   facepalm: { len: 2.6, run(p, t, k) { p.R.out -= 0.62 * k; p.R.fwd += 2.12 * k; p.R.bend -= 0.45 * k; p.R.twist = 0.3 * k; p.headX += 0.12 * k; p.headY += (0.12 + S(t * 5) * 0.06) * k; p.brow -= 0.8 * k; p.smile = 0; } },
   spin: { len: 1.7, run(p, t, k) { p.bodyY += THREE.MathUtils.smootherstep(t, 0.1, 1.5) * PI * 2; p.lift += S(Math.min(1, t / 1.6) * PI) * 0.35; p.L.out += 0.9 * k; p.R.out += 0.9 * k; p.smile = 1; } },
+  // ---- for two ----
+  kiss: { len: 2.6, run(p, t, k) { const b = mid(t, 0.4, 1.7, 0.35); p.bodyX += 0.2 * b; p.headX -= 0.05 * b; p.headZ -= 0.14 * b; p.lift += 0.07 * b; p.shut = b; p.L.fwd -= 0.35 * b; p.R.fwd -= 0.35 * b; p.legL.fwd -= 0.5 * b; p.red = 0.3 * k; p.smile = t > 1.7 ? 1.3 : 0.5; } },
+  hug: { len: 3.8, run(p, t, k) { const b = mid(t, 0.3, 3.4, 0.45); for (const a of [p.L, p.R]) to(a, 0.6, 1.85, 1.5, b); p.bodyX += 0.12 * b; p.headZ += 0.2 * b; p.bodyZ += S(t * 3.2) * 0.07 * b; p.shut = b; p.red = 0.25 * k; p.smile = 1.2; } },
+  scold: { len: 3.4, run(p, t, k) { to(p.R, 0.72 + S(t * 11) * 0.17, 2.4, 0.95, k); to(p.L, 0.98, 1.15, 0.42, k, 1, 0.1, -0.5); p.bodyX += 0.1 * k; p.headZ += S(t * 5.5) * 0.09 * k; p.headX += 0.06 * k; p.brow -= 0.9 * k; p.smile = t > 2.6 ? 1 : 0; laugh = 0.2 + Math.max(0, S(t * 9)) * 0.25 * mid(t, 0.3, 2.6); } },
+  blush: { len: 3.4, run(p, t, k) { for (const a of [p.L, p.R]) to(a, 0.52, 2.25, 1.08, k); p.red = 0.85 * k; p.headZ += S(t * 3) * 0.14 * k; p.bodyZ -= S(t * 3) * 0.07 * k; p.headX += 0.08 * k; p.brow += 0.8 * k; p.smile = 1.3; } },
+  curtsy: { len: 2.8, run(p, t, k) { const b = mid(t, 0.3, 2.2, 0.5); for (const a of [p.L, p.R]) to(a, 1.2, 1.0, 0.4, k, 1, 0.2, -0.3); p.lift -= 0.16 * b; p.headX += 0.28 * b; p.bodyX += 0.1 * b; p.legL.fwd -= 0.45 * b; p.smile = 1.2; } },
+  // ---- poses ----
+  // ---- slapstick: the sounds and props are in gags.ts ----
+  fart: { len: 3.6, run(p, t, k) { const b = mid(t, 0.75, 1.95, 0.15), w = mid(t, 2.05, 3.5); p.ry -= 0.95 * mid(t, 0.1, 3.4, 0.4); p.headY += (0.75 * (1 - w) + 0.2) * k; p.bodyX += 0.3 * b; p.bodyZ += (0.12 + S(t * 75) * 0.025) * b; p.legR.out += 0.5 * b; p.red = 0.35 * b; p.brow += (t < 0.75 ? 1.2 : -0.5 * b) * k; p.shut = b * 0.9; if (w > 0) to(p.L, 0.35 + S(t * 13) * 0.3, 2.3, 1.15, w); p.smile = t > 1.9 ? 1.3 : 0.2; } },
+  rocket_fart: { len: 6, run(p, t, k) { const sq = mid(t, 0.2, 1.05, 0.3), fly = up(t, 1.0, 2.3), fall = up(t, 3.3, 3.85); p.lift -= 0.16 * sq; p.bodyX += 0.25 * sq; p.red = 0.8 * mid(t, 0.3, 2.4); p.bodyZ += S(t * 60) * 0.03 * mid(t, 0.5, 2.3); p.y += 7 * fly * fly * (1 - fall * fall); if (t > 1 && t < 3.8) { for (const a of [p.L, p.R]) to(a, 1.1, 2.95, 0.2, k); p.smile = 1.2; laugh = 0.7; } p.lift -= 0.2 * mid(t, 3.82, 4.3, 0.12); p.fat += 0.25 * mid(t, 3.82, 4.2, 0.1); const d = mid(t, 4.1, 5.9); p.headZ += S(t * 5) * 0.25 * d; p.bodyZ += S(t * 4) * 0.1 * d; } },
+  burp: { len: 2.8, run(p, t, k) { const b = mid(t, 0.7, 1.55, 0.1); to(p.R, 0.3, 1.45 + S(t * 14) * 0.05, 1.1, k * (1 - up(t, 1.5, 1.7))); p.belly += 0.07 * mid(t, 0.1, 0.8) - 0.03 * b; laugh = b; p.headX -= 0.2 * b; p.headZ += S(t * 50) * 0.02 * b; p.bodyX -= 0.06 * b; if (t > 1.6) to(p.R, 0.1, 2.15, 1.12, k); p.red = 0.5 * up(t, 1.5, 1.8) * k; p.brow += 1.1 * k; p.smile = t > 1.6 ? 1.2 : 0.4; } },
+  sneeze: { len: 4, run(p, t, k) { const a = up(t, 0.3, 0.6) * 0.3 + up(t, 0.95, 1.25) * 0.3 + up(t, 1.6, 2.0) * 0.4, go = up(t, 2.15, 2.22), b = go * (1 - up(t, 2.5, 3.1)); p.headX += -0.42 * a * (1 - go) + 0.55 * b; p.bodyX += -0.14 * a * (1 - go) + 0.42 * b; laugh = Math.max(0.6 * a * (1 - go), b); p.shut = Math.max(a * 0.8 * (1 - go), b); p.brow += 1.2 * a * (1 - go) - b; p.hop += 0.2 * mid(t, 2.15, 2.5, 0.12); p.z -= 0.35 * b; const h = THREE.MathUtils.clamp((t - 2.17) / 1.05, 0, 1); p.hat = S(h * PI) * 0.95; p.belly += 0.06 * a * (1 - go); if (t > 3) to(p.R, 0.1, 2.3, 1.12, k); p.smile = t > 2.9 ? 0.9 : 0; } },
+  hiccups: { len: 4.4, run(p, t, k) { for (const h of [0.5, 1.35, 2.05, 3.2]) { const b = mid(t, h, h + 0.3, 0.09); p.hop += 0.2 * b; p.headX -= 0.22 * b; p.belly += 0.07 * b; laugh = Math.max(laugh, b * 0.6); p.L.out += 0.4 * b; p.R.out += 0.4 * b; p.brow += 1.4 * b; } if (t > 2.4 && t < 3.1) p.smile = 1.1; else p.smile = 0.1; p.red = 0.2 * k; } },
+  belly_jiggle: { len: 3.8, run(p, t, k) { const w = [0.3, 1.3, 2.3].reduce((s, h) => s + (t > h ? S((t - h) * 21) * Math.exp(-(t - h) * 3.2) : 0), 0); p.fat += w * 0.16; p.lift += w * 0.05; for (const a of [p.L, p.R]) to(a, 0.75, 1.15 + w * 0.12, 0.85, k); p.headX += 0.18 * k; p.smile = 1.1; laugh = 0.3 * k; } },
+  belly_drum: { len: 4.8, run(p, t, k) { const b = t * 5, l = Math.max(0, S(b * PI)), r = Math.max(0, -S(b * PI)); to(p.L, 0.42, 1.5, 1.42 - l * 0.4, k, 1, 0, 0); to(p.R, 0.42, 1.5, 1.42 - r * 0.4, k, 1, 0, 0); p.fat += (l + r) * 0.035 * k; p.headX += S(b * PI) * 0.07 * k; p.headZ += S(b * PI / 2) * 0.16 * k; p.bodyY += S(b * PI / 2) * 0.12 * k; p.smile = 1.2; } },
+  banana_slip: { len: 6, run(p, t, k) { const f = up(t, 0.95, 1.35) * (1 - up(t, 4.6, 5.5)); if (t < 0.95) { p.legL.fwd += S(t * 11) * 0.4 * k; p.legR.fwd -= S(t * 11) * 0.4 * k; p.headY += 0.5 * k; p.smile = 1; } flat(p, f); p.y += S(THREE.MathUtils.clamp((t - 0.95) / 0.5, 0, 1) * PI) * 0.95; if (t > 0.95 && t < 4.6) { const w = 1 - up(t, 1.5, 2); p.legL.fwd += (0.5 + S(t * 19) * 0.5 * w) * f; p.legR.fwd += (0.75 - S(t * 19) * 0.5 * w) * f; for (const a of [p.L, p.R]) to(a, 1.45, 2.2 + S(t * 20 + a.hand[0]) * 0.4 * w, 0.1, f); laugh = 0.8 * w; p.shut = w * 0 + mid(t, 1.6, 3.6) * 0.8; p.brow += 1.3 * w; p.smile = 0; } if (t > 4.6) p.smile = 1; } },
+  inflate: { len: 7, run(p, t, k) { const n = [0.3, 0.9, 1.5, 2.1].reduce((s, h) => s + up(t, h, h + 0.35), 0) / 4, out = up(t, 3.3, 4.9), f = n * (1 - out), z = mid(t, 3.3, 5.1, 0.25), q = (t - 3.3) * 7; p.fat += f * 0.95 + S(t * 9) * 0.02 * f; p.big += f * 0.12; p.y += 0.75 * up(t, 2.1, 3.2) * (1 - up(t, 4.7, 5.2)) + (0.8 + S(q) * 0.75) * z; p.x += S(q * 0.62) * 1.5 * z; p.bodyZ += S(q * 0.9) * 0.5 * z; p.headZ -= S(q * 0.9) * 0.3 * z; for (const a of [p.L, p.R]) { a.out += 0.95 * Math.max(f, z); a.bend *= 1 - f; } for (const l of [p.legL, p.legR]) l.out += 0.3 * f; p.red = 0.45 * f; p.brow += 1.2 * k * (1 - out); laugh = 0.9 * z; p.smile = t > 5.2 ? 0.9 : 0; const d = mid(t, 5.1, 6.9); p.headZ += S(t * 6) * 0.2 * d; } },
+  big_head: { len: 4, run(p, t, k) { const g = up(t, 0.3, 0.6) * (1 - up(t, 3.1, 3.25)), w = S((t - 0.6) * 16) * Math.exp(-Math.max(0, t - 0.6) * 2.4) * (t > 0.6 ? 1 : 0); p.big += g * (0.72 + w * 0.22); p.headZ += S(t * 3.4) * 0.2 * g; p.bodyZ -= S(t * 3.4) * 0.1 * g; for (const a of [p.L, p.R]) to(a, 1.45, 2.3, 0.3, k * g); p.brow += 1.2 * g; p.smile = t > 3.2 ? 1.2 : 0.3; } },
+  shrink: { len: 5, run(p, t, k) { const g = up(t, 0.25, 0.7) * (1 - up(t, 3.9, 4.05)), w = t > 4.05 ? S((t - 4.05) * 20) * Math.exp(-(t - 4.05) * 5) : 0; p.size += -0.72 * g + w * 0.14; const s = mid(t, 1.1, 3.7); p.headX -= 0.35 * s; to(p.R, 1.2 + S(t * 14) * 0.2, 2.85, 0.3, s); p.hop += Math.abs(S(t * 9)) * 0.35 * s; p.brow += k; laugh = 0.4 * s; p.smile = 1.1; } },
+  head_spin: { len: 3.8, run(p, t, k) { p.spin = THREE.MathUtils.smootherstep(t, 0.3, 2.3) * PI * 6; const d = mid(t, 2.2, 3.7); p.headZ += S(t * 7) * 0.25 * d; p.bodyZ -= S(t * 7) * 0.08 * d; p.L.out += 0.5 * k; p.R.out += 0.5 * k; p.brow += k; p.smile = 0.5; } },
+  eat_cookie: { len: 5.6, run(p, t, k) { let c = 0; for (const h of [1.1, 2.3, 3.5]) c = Math.max(c, mid(t, h - 0.35, h + 0.12, 0.2)); const chew = [1.1, 2.3, 3.5].some((h) => t > h + 0.1 && t < h + 0.8); for (const a of [p.L, p.R]) to(a, 0.4, 2.05 + c * 0.12, 1.32 - c * 0.12, k * (1 - up(t, 3.75, 4.1))); laugh = Math.max(c, chew ? 0.25 + S(t * 22) * 0.25 : 0); p.headX += 0.2 * c - 0.05; p.smile = 1.1; if (t > 4.1) { to(p.R, 0.35, 1.4 + S(t * 9) * 0.1, 1.1, k); p.belly += 0.04 * k; } } },
+  pie_in_face: { len: 5, run(p, t, k) { const b = mid(t, 0.95, 1.7, 0.09); if (t < 0.9) { p.R.out += 1.8 * k; p.R.bend = 0.2; p.R.swing = S(t * 12) * 0.4; p.smile = 1; } p.headX -= 0.4 * b; p.bodyX -= 0.22 * b; p.z -= 0.25 * b; p.hop += 0.1 * b; const w = mid(t, 2.4, 3.6); to(p.L, 0.25, 2.5 + S(t * 9) * 0.25, 1.25, w); to(p.R, 0.25, 2.5 - S(t * 9) * 0.25, 1.25, w); p.headZ += S(t * 9) * 0.1 * w; p.L.out += 0.7 * mid(t, 1, 2.3); p.R.out += 0.7 * mid(t, 1, 2.3); p.smile = t > 3.3 ? 1.3 : 0.2; if (t > 3.4) laugh = 0.4 + S(t * 9) * 0.2; } },
+  snow_on_head: { len: 4.6, run(p, t, k) { const b = mid(t, 0.75, 1.3, 0.09), s = mid(t, 2.1, 3.3); p.lift -= 0.16 * b; p.headX += 0.2 * b; p.shut = Math.max(b, s * 0.9); p.headY += S(t * 30) * 0.4 * s; p.headZ += S(t * 25) * 0.12 * s; p.bodyY += S(t * 30 - 0.6) * 0.18 * s; p.brow += (t < 2 ? -0.6 : 0.6) * k; p.smile = t > 3.2 ? 1.2 : 0; } },
+  dizzy: { len: 4.2, run(p, t, k) { const a = t * 4.4; p.bodyZ += S(a) * 0.17 * k; p.bodyX += Math.cos(a) * 0.1 * k; p.headZ += S(a - 0.8) * 0.28 * k; p.headX += Math.cos(a - 0.8) * 0.16 * k; p.x += S(a) * 0.12 * k; p.L.out += (0.6 + S(a) * 0.3) * k; p.R.out += (0.6 - S(a) * 0.3) * k; laugh = 0.3 * k; p.shut = 0.45 * k; p.smile = 0.2; } },
+  faint: { len: 5.6, run(p, t, k) { const f = up(t, 1.25, 1.75) * (1 - up(t, 4.3, 5.1)); to(p.R, 0.2, 2.95, 0.85, k * mid(t, 0.05, 4.3), 1, 0.6, 0.2); p.headX -= 0.25 * mid(t, 0.2, 1.6); p.bodyZ += S(t * 5) * 0.06 * mid(t, 0.3, 1.3); flat(p, f); p.shut = mid(t, 0.7, 4.2); p.brow += k; p.smile = t > 4.2 ? 1 : 0; if (t > 3.2 && t < 3.5) p.shut = 0; } },
+  scratch_bum: { len: 3.6, run(p, t, k) { p.ry -= 0.9 * mid(t, 0, 3.5, 0.4); p.headY += 0.7 * k; to(p.L, 0.62, 0.98 + S(t * 17) * 0.13, -0.85, k, 1, 0.2, -0.6); p.bodyX += 0.16 * k; p.bodyZ += S(t * 17) * 0.025 * k; p.shut = mid(t, 1, 2.7); p.smile = 1.2; p.brow += 0.6 * k; } },
+  snore: { len: 7, run(p, t, k) { const s = mid(t, 0.2, 5.9, 0.7), b = S(t * PI / 0.95); p.headX += (0.3 - b * 0.1) * s; p.headZ += 0.16 * s; p.bodyX += 0.09 * s; p.belly += b * 0.05 * s; p.shut = t < 6 ? s : 0; laugh = Math.max(0, b) * 0.35 * s; p.L.fwd *= 1 - s; p.R.fwd *= 1 - s; const w = mid(t, 5.95, 6.5, 0.08); p.hop += 0.25 * w; p.brow += 1.6 * w; p.L.out += 0.9 * w; p.R.out += 0.9 * w; p.smile = 0.2 * k; } },
+  shiver: { len: 3.8, run(p, t, k) { const j = S(t * 62) * 0.03 * k; p.bodyZ += j; p.headZ -= j * 1.6; p.x += j * 0.7; to(p.L, -0.1, 1.72, 1.05, k); to(p.R, -0.1, 1.55, 1.12, k); p.lift += 0.05 * k; p.headX += 0.14 * k; laugh = 0.12 + Math.max(0, S(t * 45)) * 0.18 * k; p.brow += 0.9 * k; p.smile = 0; p.legL.out -= 0.05 * k; p.legR.out -= 0.05 * k; } },
+  embarrassed: { len: 4, run(p, t, k) { to(p.L, 0.02, 0.95, 1.16, k); to(p.R, 0.14, 0.9, 1.2, k); p.red = 0.75 * k; p.headX += 0.12 * k; p.headY += (t < 1.4 ? -0.55 : t < 2.5 ? 0.55 : 0) * k; p.headZ += 0.1 * k; p.bodyX += 0.12 * k; p.lift -= 0.05 * k; p.brow += 1.3 * k; p.smile = t > 2.5 ? 1.2 : 0; } },
+  spicy: { len: 5.6, run(p, t, k) { const h = up(t, 0.4, 1.9) * (1 - up(t, 4.4, 5.3)), s = mid(t, 1.7, 3.0), f = mid(t, 3.05, 4.25, 0.12); p.red = h; p.headZ += S(t * 48) * 0.035 * s; p.lift += S(t * 48) * 0.012 * s; p.hat = Math.abs(S(t * 11)) * 0.3 * s; for (const a of [p.L, p.R]) to(a, 0.75 + S(t * 16 + a.hand[0]) * 0.1, 2.15 + S(t * 16) * 0.12, 1.0, mid(t, 0.5, 3)); laugh = Math.max(0.4 * mid(t, 0.5, 1.8), f); p.headX -= 0.12 * f; p.bodyX += 0.1 * f; for (const a of [p.L, p.R]) a.out += 0.9 * f; p.brow += (1.2 - f * 1.8) * k; p.smile = t > 4.5 ? 1.1 : 0; } },
+  chicken: { len: 6, run(p, t, k) { const f = mid(t, 0.1, 3.9), b = S(t * 13), sq = mid(t, 3.9, 5.0, 0.25); for (const a of [p.L, p.R]) to(a, 0.72, 1.85, 0.5, k, 1, 0.1 + b * 0.8 * f, 0); p.headX += Math.max(0, S(t * 6.5)) * 0.3 * f; p.headY += S(t * 3.2) * 0.4 * f; p.bodyX += 0.22 * f; p.lift += Math.abs(S(t * 6.5)) * 0.08 * f - 0.2 * sq; p.legL.fwd += Math.max(0, S(t * 6.5)) * 0.4 * f; p.legR.fwd += Math.max(0, -S(t * 6.5)) * 0.4 * f; p.red = 0.5 * sq; p.bodyZ += S(t * 55) * 0.02 * sq; p.brow += k; p.smile = t > 4.9 ? 1.3 : 0.4; } },
+  air_guitar: { len: 6, run(p, t, k) { const b = t * 8.5, s = S(b); to(p.L, 1.35, 2.05 + S(t * 2.2) * 0.2, 0.7, k); to(p.R, 0.32, 1.3 + s * 0.22, 1.12, k); p.headX += (0.12 + s * 0.24) * k; p.bodyZ -= 0.15 * k; p.bodyX -= 0.1 * mid(t, 3.6, 5.8) * k; p.legL.out += 0.32 * k; p.legR.out += 0.32 * k; if (t > 3.4) p.legR.fwd += Math.abs(S(b / 2)) * 0.6 * k; p.hop += t > 3.4 ? Math.abs(S(b / 2)) * 0.12 * k : 0; laugh = 0.45 * k; p.brow -= 0.4 * k; p.smile = 1.2; } },
   // ---- poses ----
   clap: { len: 3, run(p, t, k) { const o = 0.12 + Math.abs(S(t * 9)) * 0.42; to(p.L, o, 1.72, 0.98, k); to(p.R, o, 1.72, 0.98, k); p.smile = 1; p.lift += Math.abs(S(t * 9)) * 0.03; p.brow += 0.5 * k; } },
   bow: { len: 3, run(p, t, k) { const b = THREE.MathUtils.smoothstep(t, 0.2, 0.9) * (1 - THREE.MathUtils.smoothstep(t, 1.9, 2.7)); p.bodyX += 0.62 * b; p.headX += 0.25 * b; to(p.L, -0.05, 1.2, 1.08, k); to(p.R, 1.55, 1.55, -0.1, k); p.smile = 0.9; } },
@@ -77,9 +118,10 @@ const CLIPS: Record<AnimName, { len: number; run(p: Pose, t: number, k: number):
   laugh_quietly: { len: 2.2, run(p, t, k) { const h = Math.abs(S(t * 8)); p.headX -= 0.12 * k; p.lift += h * 0.04 * k; p.belly += h * 0.06 * k; laugh = 0.2 + h * 0.15; p.smile = 1.1; } },
 };
 
-export function createSanta() {
+/** Santa, or Mrs. Claus: the same bones and moves in a dress, with a bun instead of a beard. */
+export function createSanta(mrs = false) {
   const group = new THREE.Group();
-  group.name = 'santa';
+  group.name = mrs ? 'mrs_claus' : 'santa';
   const r = rng(42);
 
   const velvet = new THREE.MeshPhysicalMaterial({ color: '#b3101f', roughness: 0.82, sheen: 0.45, sheenRoughness: 0.35, sheenColor: new THREE.Color('#ff7a6b') });
@@ -88,6 +130,7 @@ export function createSanta() {
   const leather = new THREE.MeshPhysicalMaterial({ color: '#17120f', roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.3 });
   const gold = new THREE.MeshStandardMaterial({ color: '#f2b84b', roughness: 0.22, metalness: 1 });
   const wool = new THREE.MeshPhysicalMaterial({ color: '#14643c', roughness: 0.9, sheen: 1, sheenColor: new THREE.Color('#7ee2a8'), sheenRoughness: 0.5 });
+  const cream = new THREE.MeshStandardMaterial({ color: '#fff3dc', roughness: 0.4 });
   const fur = furMaterial();
   const hair = furMaterial();
 
@@ -105,20 +148,30 @@ export function createSanta() {
     return o;
   };
 
+  // under the suit: heart-print boxers, or red long johns, and striped socks
+  const cloth: THREE.Mesh[] = [], boots: THREE.Mesh[] = [], fluff: THREE.Object3D[] = [], shorts: THREE.Object3D[] = [], buttons: THREE.Object3D[] = [];
+  const bare = new THREE.MeshPhysicalMaterial({ color: '#f7c4a4', roughness: 0.62, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffb59a'), emissive: '#ff8a60', emissiveIntensity: 0.05 });
+  const knit = new THREE.MeshPhysicalMaterial({ color: '#c22a33', roughness: 0.95, sheen: 0.6, sheenColor: new THREE.Color('#ff9a90'), map: paint(64, 64, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#00000024'; for (let i = 0; i < 8; i++) c.fillRect(i * 8, 0, 3, 64); }, [22, 1]) });
+  const heart = (c: CanvasRenderingContext2D, x: number, y: number, s: number) => { c.beginPath(); c.moveTo(x, y + s * 0.9); c.bezierCurveTo(x - s * 1.5, y - s * 0.1, x - s * 0.75, y - s * 1.15, x, y - s * 0.35); c.bezierCurveTo(x + s * 0.75, y - s * 1.15, x + s * 1.5, y - s * 0.1, x, y + s * 0.9); c.fill(); };
+  const print = (rep: [number, number]) => new THREE.MeshPhysicalMaterial({ roughness: 0.85, side: THREE.DoubleSide, map: paint(256, 256, (c) => { c.fillStyle = '#fffaf2'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#e02a3c'; for (const [x, y] of [[64, 64], [192, 192]]) heart(c, x, y, 34); }, rep) });
+  const hearts = print([5, 1]), heartsWide = print([10, 1.5]);
+  const socks = new THREE.MeshPhysicalMaterial({ roughness: 0.95, sheen: 0.5, map: paint(32, 128, (c) => { for (let i = 0; i < 4; i++) { c.fillStyle = i % 2 ? '#fbf6f0' : '#1f8a4c'; c.fillRect(0, i * 32, 32, 32); } }, [1, 2]) });
+
   // everything hangs on this, so a dance can move or tip all of him
   const all = joint(group, 0, 0, 0);
   // legs and boots stay planted unless a move lifts them
   const HIP = 0.86;
   const legs = [-1, 1].map((s) => {
     const leg = joint(all, s * 0.34, HIP, 0), at = (x: number) => x - s * 0.34;
-    mesh(new THREE.CapsuleGeometry(0.27, 0.35, 8, 24), velvet, leg, 0, 0.68 - HIP, 0);
-    mesh(new THREE.CapsuleGeometry(0.235, 0.3, 8, 24), leather, leg, at(s * 0.36), 0.3 - HIP, 0);
+    cloth.push(mesh(new THREE.CapsuleGeometry(0.27, 0.35, 8, 24), velvet, leg, 0, 0.68 - HIP, 0));
+    boots.push(mesh(new THREE.CapsuleGeometry(0.235, 0.3, 8, 24), leather, leg, at(s * 0.36), 0.3 - HIP, 0));
     const toe = mesh(new THREE.SphereGeometry(0.27, 28, 20), leather, leg, at(s * 0.39), 0.16 - HIP, 0.16);
-    toe.scale.set(0.95, 0.68, 1.45);
+    boots.push(toe); toe.scale.set(0.95, 0.68, 1.45);
+    const short = mesh(new THREE.CylinderGeometry(0.305, 0.36, 0.42, 32, 1, true), hearts, leg, at(s * 0.35), 0.68 - HIP, 0); shorts.push(short);
     toe.rotation.y = s * 0.25;
     const cuff = trim(ring(0.25, 0.25, 0), 0.085, fur, 20 + s);
     cuff.position.set(at(s * 0.36), 0.56 - HIP, 0);
-    leg.add(cuff);
+    if (!mrs) { leg.add(cuff); fluff.push(cuff); }
     return { s, leg };
   });
 
@@ -126,33 +179,50 @@ export function createSanta() {
   const torso = joint(body, 0, -0.7, 0);
 
   // coat
-  const profile = new THREE.CatmullRomCurve3([[0.62, 0.66], [0.8, 0.84], [0.9, 1.08], [0.9, 1.32], [0.82, 1.56], [0.7, 1.8], [0.54, 2.02], [0.34, 2.17], [0.02, 2.24]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
+  const profile = new THREE.CatmullRomCurve3((mrs ? [[1.02, 0.3], [0.99, 0.46], [0.9, 0.78], [0.77, 1.08], [0.7, 1.28], [0.73, 1.5], [0.67, 1.78], [0.54, 2.0], [0.34, 2.17], [0.02, 2.24]] : [[0.62, 0.66], [0.8, 0.84], [0.9, 1.08], [0.9, 1.32], [0.82, 1.56], [0.7, 1.8], [0.54, 2.02], [0.34, 2.17], [0.02, 2.24]]).map(([x, y]) => new THREE.Vector3(x, y, 0)));
   const outline = profile.getPoints(48).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y));
   const coat = mesh(new THREE.LatheGeometry(outline, 64), velvet, torso);
-  coat.scale.z = 0.94;
-  torso.add(trim(ring(0.75, 0.71, 0.72, 32), 0.12, fur, 5));
+  coat.scale.z = 0.94; cloth.push(coat);
+  // boxers, a waistband with a bow, and a belly button
+  const pants = mesh(new THREE.LatheGeometry([[0.3, 0.6], [0.66, 0.62], [0.83, 0.78], [0.925, 1.0], [0.93, 1.13]].map(([x, y]) => new THREE.Vector2(x, y)), 64), heartsWide, torso); pants.scale.z = 0.95; shorts.push(pants);
+  const band = mesh(new THREE.TorusGeometry(0.915, 0.04, 12, 64), nosePink.clone(), torso, 0, 1.14, 0); (band.material as THREE.MeshPhysicalMaterial).color.set('#d8242f'); band.rotation.x = PI / 2; band.scale.y = 0.95; shorts.push(band);
+  const navel = mesh(new THREE.SphereGeometry(0.045, 16, 12), nosePink, torso, 0, 1.33, 0.835); navel.scale.set(1, 1.25, 0.5); shorts.push(navel);
+  for (let i = 0; i < 4; i++) { const p = profile.getPointAt(0.3 + i * 0.11), b = mesh(new THREE.SphereGeometry(0.045, 16, 12), cream, torso, 0, p.y, p.x * 0.94 + 0.01); b.scale.z = 0.5; buttons.push(b); }
+  const waist = mrs ? trim(ring(1.02, 0.96, 0.33, 42), 0.1, fur, 5) : trim(ring(0.75, 0.71, 0.72, 32), 0.12, fur, 5); torso.add(waist); fluff.push(waist);
   const front = [0.34, 0.45, 0.56, 0.66, 0.76].map((u) => { const p = profile.getPointAt(u); return new THREE.Vector3(0, p.y, p.x * 0.94 + 0.005); });
-  torso.add(trim(front, 0.085, fur, 6, false));
+  if (!mrs) { const f = trim(front, 0.085, fur, 6, false); torso.add(f); fluff.push(f); }
   const hem = [0.06, 0.1, 0.14, 0.175].map((u) => { const p = profile.getPointAt(u); return new THREE.Vector3(0, p.y, p.x * 0.94 + 0.005); });
-  torso.add(trim(hem, 0.085, fur, 7, false));
+  if (!mrs) { const h = trim(hem, 0.085, fur, 7, false); torso.add(h); fluff.push(h); }
 
   const belt = mesh(new THREE.LatheGeometry([[0.88, 1.03], [0.935, 1.045], [0.94, 1.14], [0.935, 1.235], [0.88, 1.25]].map(([x, y]) => new THREE.Vector2(x, y)), 64), leather, torso);
-  belt.scale.z = 0.95;
-  const buckle = joint(torso, 0, 1.14, 0.915);
+  belt.scale.z = 0.95; fluff.push(belt);
+  const buckle = joint(torso, 0, 1.14, 0.915); fluff.push(buckle);
   for (const [w, h, x, y] of [[0.4, 0.06, 0, 0.14], [0.4, 0.06, 0, -0.14], [0.06, 0.34, -0.17, 0], [0.06, 0.34, 0.17, 0], [0.2, 0.045, 0.06, 0]] as const)
     mesh(new RoundedBoxGeometry(w, h, 0.07, 3, 0.02), gold, buckle, x, y, 0);
+
+  if (mrs) {
+    belt.removeFromParent(); buckle.removeFromParent(); belt.geometry.dispose();
+    // an apron with a frill, a ribbon round the waist, a fur collar and a brooch
+    const linen = new THREE.MeshPhysicalMaterial({ roughness: 0.9, sheen: 0.4, side: THREE.DoubleSide, map: paint(256, 256, (c) => { c.fillStyle = '#fffaf1'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#d8485a'; for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) { c.beginPath(); c.arc(32 + i * 64 + (k % 2) * 32, 32 + k * 64, 7, 0, 7); c.fill(); } }) });
+    const cut = [0.12, 0.2, 0.3, 0.4, 0.5].map((u) => profile.getPointAt(u)), apron = mesh(new THREE.LatheGeometry(cut.map((p) => new THREE.Vector2(p.x + 0.025, p.y)), 40, -0.78, 1.56), linen, torso); apron.scale.z = 0.95;
+    const low = cut[0], frill = Array.from({ length: 13 }, (_, i) => { const a = -0.78 + i * 0.13; return new THREE.Vector3(S(a) * (low.x + 0.03), low.y, Math.cos(a) * (low.x + 0.03) * 0.95); }); torso.add(trim(frill, 0.05, cream, 9, false));
+    const ribbon = new THREE.MeshPhysicalMaterial({ color: '#1f7a4a', roughness: 0.4, sheen: 0.6 }), sash = mesh(new THREE.TorusGeometry(0.715, 0.055, 12, 56), ribbon, torso, 0, 1.28, 0); sash.rotation.x = PI / 2; sash.scale.y = 0.95;
+    for (const s of [-1, 1]) { const l = mesh(new THREE.TorusGeometry(0.12, 0.042, 10, 22), ribbon, torso, s * 0.13, 1.3, 0.72); l.scale.set(1.1, 0.7, 0.7); l.rotation.z = s * 0.35; const tail = mesh(new THREE.BoxGeometry(0.07, 0.32, 0.025), ribbon, torso, s * 0.08, 1.12, 0.755); tail.rotation.set(-0.15, 0, s * 0.25); } mesh(new THREE.SphereGeometry(0.06, 14, 10), ribbon, torso, 0, 1.3, 0.76);
+    torso.add(trim(ring(0.47, 0.45, 2.05, 24), 0.1, fur, 8)); mesh(new THREE.SphereGeometry(0.075, 20, 14), gold, torso, 0, 1.93, 0.6).scale.z = 0.5; mesh(new THREE.SphereGeometry(0.045, 16, 12), ribbon, torso, 0, 1.93, 0.635);
+    wool.color.set('#fff0e0'); wool.sheenColor.set('#ffffff');
+  }
 
   // arms
   const arm = (side: number) => {
     const shoulder = joint(torso, side * 0.6, 1.9, 0.02);
-    mesh(new THREE.SphereGeometry(0.27, 28, 20), velvet, shoulder);
+    cloth.push(mesh(new THREE.SphereGeometry(0.27, 28, 20), velvet, shoulder));
     const upper = mesh(new THREE.CapsuleGeometry(0.235, 0.36, 10, 28), velvet, shoulder, 0, -0.27, 0);
-    upper.scale.set(1.05, 1, 1.05);
+    upper.scale.set(1.05, 1, 1.05); cloth.push(upper);
     const elbow = joint(shoulder, 0, -0.55, 0);
-    mesh(new THREE.CapsuleGeometry(0.232, 0.22, 10, 28), velvet, elbow, 0, -0.17, 0);
+    cloth.push(mesh(new THREE.CapsuleGeometry(0.232, 0.22, 10, 28), velvet, elbow, 0, -0.17, 0));
     const cuff = trim(ring(0.175, 0.175, 0, 16), 0.1, fur, 30 + side);
     cuff.position.y = -0.4;
-    elbow.add(cuff);
+    elbow.add(cuff); fluff.push(cuff);
     const hand = joint(elbow, 0, -0.58, 0);
     mesh(new THREE.SphereGeometry(0.175, 28, 20), wool, hand).scale.set(0.82, 1.12, 1);
     const fingers = mesh(new THREE.SphereGeometry(0.15, 24, 18), wool, hand, 0, -0.12, 0.03);
@@ -210,7 +280,8 @@ export function createSanta() {
   hollow.castShadow = false;
   const tongue = mesh(new THREE.SphereGeometry(0.06, 24, 18), new THREE.MeshStandardMaterial({ color: '#f08a8c', roughness: 0.6 }), jaw, 0, -0.23, 0.475);
   tongue.scale.set(1.15, 0.5, 0.75); tongue.castShadow = false;
-  const smile = mesh(taper(new THREE.CatmullRomCurve3([[-0.1, 0.035, -0.02], [-0.055, -0.008, 0.008], [0, -0.022, 0.014], [0.055, -0.008, 0.008], [0.1, 0.035, -0.02]].map(([x, y, z]) => new THREE.Vector3(x, y, z))), (u) => 0.007 + S(u * PI) * 0.012, 28, 10), new THREE.MeshStandardMaterial({ color: '#d9786c', roughness: 0.6 }), jaw, 0, -0.2, 0.505);
+  const lips = mrs ? '#d23c55' : '#d9786c';
+  const smile = mesh(taper(new THREE.CatmullRomCurve3([[-0.1, 0.035, -0.02], [-0.055, -0.008, 0.008], [0, -0.022, 0.014], [0.055, -0.008, 0.008], [0.1, 0.035, -0.02]].map(([x, y, z]) => new THREE.Vector3(x, y, z))), (u) => 0.007 + S(u * PI) * 0.012, 28, 10), new THREE.MeshStandardMaterial({ color: lips, roughness: 0.6 }), jaw, 0, -0.2, 0.505);
   smile.castShadow = false;
 
   // beard: soft overlapping puffs, like whipped cream
@@ -226,10 +297,11 @@ export function createSanta() {
   const rows = [15, 13, 10, 7, 4];
   rows.forEach((n, row) => { for (let i = 0; i < n; i++) { const v = row / (rows.length - 1), u = n === 1 ? 0 : (i / (n - 1)) * 2 - 1, k = row % 2 ? 0.94 : 1; const p = beardAt(u * k * (1 - v * 0.25), v); puffy.push({ at: p, r: (0.125 + v * 0.025 + r() * 0.018) * (1 - Math.abs(u) * 0.18), flat: 0.9 }); } });
   puffy.push({ at: new THREE.Vector3(0, -0.87, 0.47), r: 0.11 });
-  beard.add(puffs3d(puffy, hair));
+  beard.add(puffs3d(puffy, hair)); beard.visible = !mrs;
 
+  const tacheHidden = mrs;
   // moustache: two smooth swooshes with curled tips
-  const tache = joint(head, 0, -0.15, 0.585);
+  const tache = joint(head, 0, -0.15, 0.585); tache.visible = !tacheHidden;
   for (const s of [-1, 1]) mesh(taper(new THREE.CatmullRomCurve3([[-0.01, 0.012, 0.03], [0.08, -0.012, 0.045], [0.19, -0.03, 0.0], [0.29, 0.0, -0.075], [0.345, 0.062, -0.125]].map(([x, y, z]) => new THREE.Vector3(s * x, y, z))), (u) => 0.012 + 0.066 * (1 - u) ** 0.75 * Math.min(1, 0.72 + u * 3), 40, 20), hair, tache);
 
   // hair round the back and sides
@@ -243,12 +315,25 @@ export function createSanta() {
   const hatCurve = new THREE.CatmullRomCurve3([[0, 0.02, 0], [0, 0.18, 0], [0.04, 0.36, -0.03], [0.18, 0.5, -0.05], [0.42, 0.49, -0.02], [0.63, 0.31, 0.05], [0.72, 0.06, 0.11]].map((p) => new THREE.Vector3(...(p as [number, number, number]))));
   const hatMat = velvet.clone();
   hatMat.side = THREE.DoubleSide;
-  mesh(taper(hatCurve, (u) => 0.485 * (1 - u) ** 0.8 + 0.055, 60, 40), hatMat, hat);
-  hat.add(trim(ring(0.53, 0.515, 0.0, 28), 0.115, fur, 40));
+  if (mrs) {
+    // her bun sits where his hat does, so anything that makes a hat fly makes the bun fly
+    const bun: Puff[] = [{ at: new THREE.Vector3(0, 0.36, -0.08), r: 0.24 }]; for (let i = 0; i < 26; i++) { const y = 1 - ((i + 0.5) / 26) * 2, a = i * 2.39996, q = Math.sqrt(1 - y * y); bun.push({ at: new THREE.Vector3(Math.cos(a) * q * 0.2, 0.36 + y * 0.18, -0.08 + S(a) * q * 0.2), r: 0.1 }); } hat.add(puffs3d(bun, hair));
+    const leaf = new THREE.MeshPhysicalMaterial({ color: '#1f8a4c', roughness: 0.4, clearcoat: 0.4 }), berry = new THREE.MeshPhysicalMaterial({ color: '#e0202f', roughness: 0.2, clearcoat: 1 });
+    for (const s of [-1, 1]) { const l = mesh(new THREE.SphereGeometry(0.13, 18, 12), leaf, hat, 0.24 + s * 0.12, 0.2 + s * 0.03, 0.27); l.scale.set(1, 0.45, 0.28); l.rotation.z = s * 0.45; } for (const [x, y] of [[0.2, 0.18], [0.28, 0.17], [0.24, 0.25]]) mesh(new THREE.SphereGeometry(0.045, 16, 12), berry, hat, x, y, 0.33);
+    // hair swept back from the forehead, with curls by the ears
+    const cap = mesh(new THREE.SphereGeometry(0.6, 48, 24, 0, PI * 2, 0, 1.32), hair, head, 0, 0.02, -0.03); cap.scale.set(1.09, 1.06, 1.04); cap.rotation.x = -0.52;
+    const rim: Puff[] = []; for (let i = 0; i < 15; i++) { const a = ((i / 14) * 2 - 1) * 1.72, h = 0.41 - 0.36 * Math.abs(a / 1.72) ** 2.2; rim.push({ at: new THREE.Vector3(S(a) * 0.585, h, Math.cos(a) * 0.47 + 0.0), r: 0.125 + r() * 0.015 }); } for (const s of [-1, 1]) for (let i = 0; i < 3; i++) rim.push({ at: new THREE.Vector3(s * (0.585 - i * 0.015), -0.06 - i * 0.12, 0.13 - i * 0.05), r: 0.1 - i * 0.012 }); head.add(puffs3d(rim, hair));
+    for (const s of [-1, 1]) mesh(new THREE.SphereGeometry(0.04, 16, 12), gold, head, s * 0.6, -0.2, 0.14);
+    for (const e of eyes) for (let i = 0; i < 3; i++) { const l = mesh(new THREE.CapsuleGeometry(0.0075, 0.045, 4, 8), line, e.socket, e.s * (0.045 + i * 0.02), 0.078 - i * 0.02, 0.012); l.rotation.z = -e.s * (0.45 + i * 0.35); l.castShadow = false; }
+    for (const b of brows) b.g.scale.set(0.85, 0.7, 0.8);
+  } else mesh(taper(hatCurve, (u) => 0.485 * (1 - u) ** 0.8 + 0.055, 60, 40), hatMat, hat);
+  if (!mrs) hat.add(trim(ring(0.53, 0.515, 0.0, 28), 0.115, fur, 40));
   const pom = joint(hat, 0.735, -0.03, 0.13);
   const pl: Puff[] = [{ at: new THREE.Vector3(), r: 0.13 }];
   for (let i = 0; i < 22; i++) { const y = 1 - ((i + 0.5) / 22) * 2, a = i * 2.39996, q = Math.sqrt(1 - y * y); pl.push({ at: new THREE.Vector3(Math.cos(a) * q, y, S(a) * q).multiplyScalar(0.098), r: 0.06 }); }
-  pom.add(puffs3d(pl, fur));
+  if (!mrs) pom.add(puffs3d(pl, fur));
+
+  const rear = joint(torso, 0, 0.98, -0.9), mouthAt = joint(head, 0, -0.26, 0.62);
 
   // glasses
   const glasses = joint(head, 0, 0.05, 0.6);
@@ -265,9 +350,11 @@ export function createSanta() {
   bridge.scale.y = 0.6;
 
   // ---- behaviour ----
-  group.scale.setScalar(0.93);
+  group.scale.setScalar(mrs ? 0.83 : 0.93);
   let attitude: Attitude = 'idle';
-  let clip: { name: AnimName; t: number } | null = null, next: AnimName[] = [];
+  let clip: { name: AnimName; t: number; loud: number; id: number } | null = null, next: AnimName[] = [], clips = 0;
+  const start = (name: AnimName, loud = 1) => ({ name, t: 0, loud, id: ++clips });
+  const pale = skin.color.clone(), hot = new THREE.Color('#f0402e');
   let copy: Moment | null = null, copying = 0;
   // walking: where to, how fast, and what to do on arrival
   let going: { to: THREE.Vector3; run: boolean; then?: () => void; age: number } | null = null, speed = 0, gait = 0, heading: number | null = null, obstacles: THREE.Vector3[] = [];
@@ -293,6 +380,8 @@ export function createSanta() {
     const k = 11;
     for (const key of ['headX', 'headY', 'headZ', 'bodyX', 'bodyZ', 'lift', 'belly', 'brow', 'smile'] as const) c[key] = damp(c[key], p[key], key === 'belly' || key === 'lift' ? 22 : k, dt);
     c.bodyY = clip?.name === 'spin' ? p.bodyY : damp(c.bodyY > PI ? c.bodyY - PI * 2 : c.bodyY, p.bodyY, k, dt);
+    for (const key of ['size', 'big', 'fat', 'red', 'shut', 'hat'] as const) c[key] = damp(c[key], p[key], key === 'red' ? 8 : 26, dt);
+    c.spin = p.spin;
     for (const key of ['hop', 'x', 'y', 'z', 'rx', 'ry'] as const) c[key] = damp(c[key], p[key], key === 'hop' ? 20 : 12, dt);
     for (const s of ['legL', 'legR'] as const) for (const key of ['out', 'fwd'] as const) c[s][key] = damp(c[s][key], p[s][key], 14, dt);
     for (const s of ['L', 'R'] as const) for (const key of ['out', 'fwd', 'twist', 'bend', 'swing'] as const) c[s][key] = damp(c[s][key], p[s][key], key === 'swing' ? 24 : k, dt);
@@ -355,7 +444,7 @@ export function createSanta() {
     if (clip) {
       clip.t += dt;
       const c = CLIPS[clip.name];
-      if (clip.t >= c.len) clip = next.length ? { name: next.shift()!, t: 0 } : null;
+      if (clip.t >= c.len) clip = next.length ? start(next.shift()!) : null;
       else c.run(p, clip.t, ease(clip.t, c.len));
     }
     // a guest to copy: their body takes over his, unless a clip is playing
@@ -373,11 +462,14 @@ export function createSanta() {
     body.rotation.set(cur.bodyX, cur.bodyY, cur.bodyZ);
     body.position.y = 0.7 + cur.lift;
     all.position.set(cur.x, cur.y + cur.hop, cur.z); all.rotation.set(cur.rx, cur.ry, 0, 'YXZ');
+    all.scale.setScalar(1 + cur.size);
     for (const l of legs) { const q = l.s < 0 ? cur.legL : cur.legR; l.leg.rotation.set(-q.fwd, 0, l.s * q.out); }
     tilt.copy(body.quaternion);
-    torso.scale.set(1 + cur.belly * 0.6, 1, 1 + cur.belly);
+    torso.scale.set(1 + cur.belly * 0.6 + cur.fat, 1 + cur.fat * 0.18, 1 + cur.belly + cur.fat);
     neck.rotation.set(cur.headX, cur.headY, cur.headZ);
-    neck.scale.set(1 / torso.scale.x, 1, 1 / torso.scale.z);
+    neck.scale.set(1 / torso.scale.x, 1 / torso.scale.y, 1 / torso.scale.z);
+    head.scale.setScalar(1.24 * (1 + cur.big)); head.position.y = 0.6 + cur.big * 0.62; head.rotation.y = cur.spin; hat.position.y = 0.35 + cur.hat;
+    skin.color.copy(pale).lerp(hot, cur.red * 0.75);
     for (const [a, q, want, o] of [[armL, cur.L, p.L, M.L], [armR, cur.R, p.R, M.R]] as const) {
       a.shoulder.rotation.set(-q.fwd, 0, a.side * q.out);
       a.elbow.rotation.set(-q.bend, 0, a.side * (q.swing - q.twist));
@@ -409,6 +501,7 @@ export function createSanta() {
     if (blink < 0) { blinkT = 0; blink = 1.6 + Math.random() * 3.6; }
     let shut = 0;
     if (blinkT >= 0) { blinkT += dt; shut = S(Math.min(1, blinkT / 0.17) * PI); if (blinkT > 0.17) blinkT = -1; }
+    shut = Math.max(shut, cur.shut);
     saccade -= dt;
     if (saccade < 0) { saccade = 0.7 + Math.random() * 2.2; attitude === 'think' ? gazeTarget.set(0.25, 0.3) : gazeTarget.set((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.12); }
     if (t < lookAt.until) gazeTarget.set(lookAt.x * 0.45, lookAt.y * 0.35);
@@ -433,9 +526,11 @@ export function createSanta() {
 
   return {
     group,
-    anchors: { head, hand: armR.hand },
+    anchors: { head, hand: armR.hand, torso, rear, mouth: mouthAt },
+    /** The move he is doing now, for its sounds and props. */
+    get now() { return clip; },
     /** With `queue`, it waits for the move he is doing now, so several in a row make a routine. */
-    play(name: AnimName, queue = false) { if (queue && clip) { if (next.length < 6) next.push(name); return; } next = []; clip = { name, t: 0 }; },
+    play(name: AnimName, queue = false, loud = 1) { if (queue && clip) { if (next.length < 6) next.push(name); return; } next = []; clip = start(name, loud); },
     halt() { next = []; copy = null; if (clip) clip.t = Math.max(clip.t, CLIPS[clip.name].len - 0.3); },
     /** What a guest is doing right now, or null. */
     set copy(m: Moment | null) { copy = m; },
@@ -445,17 +540,23 @@ export function createSanta() {
     walk(to: THREE.Vector3, run = false, then?: () => void) { if (run && clip) { next = []; clip.t = Math.max(clip.t, CLIPS[clip.name].len - 0.3); } heading = null; going = { to: to.clone(), run, then, age: 0 }; },
     stay() { going = null; },
     face(p: THREE.Vector3) { heading = Math.atan2(p.x - group.position.x, p.z - group.position.z) * 0.75; },
+    /** Turns back to the guests. */
+    front() { heading = null; },
     set avoid(o: THREE.Vector3[]) { obstacles = o; },
     get walking() { return !!going; },
     get busy() { return !!going || !!clip; },
     /** True while a dance needs the floor to itself. */
-    get flat() { return cur.rx > 0.5; },
+    get flat() { return Math.abs(cur.rx) > 0.5; },
     set attitude(a: Attitude) { attitude = a; },
     get attitude() { return attitude; },
     set mouth(v: number) { mouthTarget = v; },
     look(x: number, y: number, seconds = 1.4) { lookAt.x = x; lookAt.y = y; lookAt.until = clock + seconds; },
     dress(o: Outfit) {
       for (const m of [velvet, hatMat]) { m.color.set(o.suit); m.sheenColor.set(o.suit).lerp(new THREE.Color('#ffffff'), 0.25); }
+      const wear = o.wear ?? 'suit', suit = wear === 'suit';
+      for (const m of cloth) m.material = suit ? velvet : wear === 'boxers' ? bare : knit;
+      for (const m of boots) m.material = suit ? leather : socks;
+      for (const f of fluff) f.visible = suit; for (const s of shorts) s.visible = wear === 'boxers'; for (const b of buttons) b.visible = wear === 'long_johns';
       glasses.visible = o.glasses !== 'none';
       const dark = o.glasses === 'sunglasses';
       lens.color.set(dark ? '#0b0d12' : '#ffffff');
