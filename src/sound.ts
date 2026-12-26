@@ -32,7 +32,7 @@ export function level() {
 // ---- Santa's voice: sentences play back to back ----
 export type Speaker = 'santa' | Guest;
 const PITCH: Record<Speaker, number> = { santa: 1, pip: 1.24, juniper: 1.17, comet: 0.86, mrs_claus: 0.97 };
-let queue: { text: string; buffer: AudioBuffer | null; turn: number; who: Speaker; loud: number }[] = [], who: Speaker = 'santa';
+let queue: { text: string; buffer: AudioBuffer | null; who: Speaker; loud: number }[] = [], who: Speaker = 'santa';
 /** Whose voice is playing now. */
 export const speaker = () => who;
 let now: { src: AudioBufferSourceNode | null; timer: number } | null = null;
@@ -40,13 +40,15 @@ let onLine: (text: string, who: Speaker) => void = () => {}, onQuiet: () => void
 let epoch = 0, decoding: Promise<void> = Promise.resolve();
 export function onVoice(line: typeof onLine, quiet: typeof onQuiet) { onLine = line; onQuiet = quiet; }
 export const speaking = () => now !== null || queue.length > 0;
-export function say(turn: number, text: string, b64: string | null, by: Speaker = 'santa', loud = 1) {
+/** A plain loop: a callback for every byte takes a quarter of a frame. */
+function bytes(b64: string) { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; }
+export function say(text: string, b64: string | null, by: Speaker = 'santa', loud = 1) {
   const mine = epoch;
   decoding = decoding.then(async () => {
     let buffer: AudioBuffer | null = null;
-    if (b64) try { buffer = await audio().decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer); } catch { /* the caption still shows */ }
+    if (b64) try { buffer = await audio().decodeAudioData(bytes(b64)); } catch { /* the caption still shows */ }
     if (mine !== epoch) return;
-    queue.push({ turn, text, buffer, who: by, loud });
+    queue.push({ text, buffer, who: by, loud });
     if (!now) next();
   });
 }
@@ -93,7 +95,6 @@ export const fx = {
   pop(loud = 1) { if (!unlocked()) return; const c = audio(), t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.09); g.gain.setValueAtTime(0.28 * loud, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13); o.connect(g).connect(sfx); o.start(t); o.stop(t + 0.14); },
   whoosh(loud = 1) { if (unlocked()) noise(audio().currentTime, 0.8, 700, 0.7 * loud, 0.7); },
   boom() { if (!unlocked()) return; const t = audio().currentTime; noise(t, 0.5, 130, 1.1, 0.6); for (let i = 0; i < 5; i++) noise(t + 0.12 + Math.random() * 0.5, 0.05, 4200 + Math.random() * 2500, 0.12, 3); },
-  oops() { if (!unlocked()) return; const t = audio().currentTime; bell(392, t, 0.4, 0.13, sfx, 'triangle'); bell(294, t + 0.17, 0.6, 0.13, sfx, 'triangle'); },
   listen() { if (!unlocked()) return; const t = audio().currentTime; bell(988, t, 0.2, 0.07, sfx); bell(1319, t + 0.07, 0.25, 0.07, sfx); },
   sent() { if (unlocked()) bell(880, audio().currentTime, 0.2, 0.06, sfx); },
 };
@@ -106,7 +107,6 @@ const TUNES: { bpm: number; notes: [number, number][] }[] = [
   { bpm: 144, notes: [[-5, 1], [0, 1], [0, 0.5], [2, 0.5], [0, 0.5], [-1, 0.5], [-3, 1], [-3, 1], [-3, 1], [2, 1], [2, 0.5], [4, 0.5], [2, 0.5], [0, 0.5], [-1, 1], [-5, 1], [-5, 1], [4, 1], [4, 0.5], [5, 0.5], [4, 0.5], [2, 0.5], [0, 1], [-3, 1], [-5, 0.5], [-5, 0.5], [-3, 1], [2, 1], [-1, 1], [0, 3], [_, 4]] },
 ];
 let musicOn = false, carolLevel = 1, tune = 0, note = 0, due = 0, ducked = false;
-export const musicPlaying = () => musicOn;
 export function toggleMusic(on = !musicOn) { musicOn = on; if (on) { due = audio().currentTime + 0.2; note = 0; } duck(ducked); return on; }
 /** 1 is the usual volume. */
 export function carolVolume(k: number) { carolLevel = k; duck(ducked); }

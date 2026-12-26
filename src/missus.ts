@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AnimName, GagName, MissusMove, World } from '../shared/types.ts';
 import { paint } from './backdrops/kit.ts';
+import { pick } from './fluff.ts';
 import { createSanta, type Santa } from './santa.ts';
 
 /** Mrs. Claus. She comes and goes when guests ask, and sometimes drops in by herself, stays a few minutes and leaves again. */
@@ -10,7 +11,6 @@ const HABITS: AnimName[] = ['wave', 'clap', 'look_around', 'warm_hands', 'groove
 const DANCES: AnimName[] = ['dance', 'disco', 'twist', 'macarena', 'floss', 'hula', 'square_dance', 'ymca', 'kicks'];
 /** What she makes of his nonsense. */
 const SHOCKED: GagName[] = ['fart', 'rocket_fart', 'burp', 'scratch_bum', 'embarrassed', 'spicy'];
-const any = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
 export function createMissus(on: Household) {
   const her = createSanta(true), root = new THREE.Group(); root.add(her.group);
@@ -34,7 +34,7 @@ export function createMissus(on: Household) {
     if (m === 'kiss_santa') close(() => { her.play('kiss'); setTimeout(() => { love(9); s.play('blush'); }, 900); }, 1.5);
     else if (m === 'hug_santa') close(() => { her.play('hug'); s.play('hug'); setTimeout(() => love(5), 900); });
     else if (m === 'scold_santa') close(() => { her.play('scold'); setTimeout(() => s.play('shrug', true), 1300); }, 1.95);
-    else if (m === 'dance_with_santa') { const d = any(DANCES), go = () => { her.front(); s.front(); her.play(d); s.play(d); seen = s.now?.id ?? seen; }; if (him().distanceTo(her.group.position) > 3 || him().distanceTo(her.group.position) < 1.9) her.walk(beside(), true, go); else go(); }
+    else if (m === 'dance_with_santa') { const d = pick(DANCES), go = () => { her.front(); s.front(); her.play(d); s.play(d); seen = s.now?.id ?? seen; }; if (him().distanceTo(her.group.position) > 3 || him().distanceTo(her.group.position) < 1.9) her.walk(beside(), true, go); else go(); }
     else if (m !== 'come' && m !== 'leave') her.play(m, true);
   }
   function arrive() { stage = 'here'; wait = 4; if (pending.length) { const next = pending; pending = []; for (const m of next) perform(m); } else her.play(Math.random() < 0.5 ? 'curtsy' : 'wave'); }
@@ -75,13 +75,12 @@ export function createMissus(on: Household) {
       const s = on.santa(), now = s.now; if (clock > busyUntil) her.avoid = [...on.props(), him()];
       if (stage === 'here') {
         // his dances are for two, and his manners get a look
-        if (now && now.id !== seen) { seen = now.id; if (!her.busy) { if ((DANCES as string[]).includes(now.name)) her.play(now.name, false); else if ((SHOCKED as string[]).includes(now.name)) { wait = 6; const id = now.id; setTimeout(() => { if (on.santa().now?.id === id && !her.busy) { her.face(him()); turned = true; busyUntil = clock + 4; her.play(any(['facepalm', 'scold', 'laugh'] as const)); } }, 1900); } } }
+        if (now && now.id !== seen) { seen = now.id; if (!her.busy) { if ((DANCES as string[]).includes(now.name)) her.play(now.name, false); else if ((SHOCKED as string[]).includes(now.name)) { wait = 6; const id = now.id; setTimeout(() => { if (on.santa().now?.id === id && !her.busy) { her.face(him()); turned = true; busyUntil = clock + 4; her.play(pick(['facepalm', 'scold', 'laugh'] as const)); } }, 1900); } } }
         if (!her.busy && !s.walking) { const d = him().distanceTo(her.group.position); if (Math.abs(him().x) < 4 && (d > 3.4 || d < 1.75 && clock > busyUntil)) her.walk(beside()); }
-        if (free && !her.busy && (wait -= dt) < 0) { wait = 5 + Math.random() * 7; const r = Math.random(); if (r < 0.1 && !s.busy) perform(any(['kiss_santa', 'hug_santa'] as const)); else her.play(any(HABITS)); }
+        if (free && !her.busy && (wait -= dt) < 0) { wait = 5 + Math.random() * 7; const r = Math.random(); if (r < 0.1 && !s.busy) perform(pick(['kiss_santa', 'hug_santa'] as const)); else her.play(pick(HABITS)); }
       }
       her.update(dt, t);
     },
     dispose() { root.removeFromParent(); her.dispose(); heart.dispose(); for (const h of hearts) h.m.material.dispose(); },
   };
 }
-export type Missus = ReturnType<typeof createMissus>;

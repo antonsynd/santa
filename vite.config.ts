@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { BRIDGE_PORT, PAGE_PORT } from './shared/ports.ts';
 
 // Elf-written code runs in this page, so the page may only talk to itself and the bridge.
 const csp = [
@@ -9,7 +10,7 @@ const csp = [
   "img-src 'self' blob: data:",
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
-  "connect-src 'self' blob: ws://127.0.0.1:5173 ws://127.0.0.1:8787",
+  `connect-src 'self' blob: ws://127.0.0.1:${PAGE_PORT} ws://127.0.0.1:${BRIDGE_PORT}`,
   'frame-src https://www.youtube-nocookie.com', // the music player
   "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
@@ -18,7 +19,7 @@ export default defineConfig({
   optimizeDeps: { include: ['@mediapipe/tasks-vision'] },
   worker: { format: 'es' },
   server: {
-    host: '127.0.0.1', port: 5173, strictPort: true,
+    host: '127.0.0.1', port: PAGE_PORT, strictPort: true,
     headers: { 'Content-Security-Policy': csp },
     watch: { ignored: ['**/.venv/**', '**/.cache/**', '**/.state/**', '**/effects/**', '**/logs/**', '**/bridge/**', '**/prompts/**'] },
   },

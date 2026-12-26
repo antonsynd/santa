@@ -51,7 +51,7 @@ export function create(): Backdrop {
   // Shanghai Tower: a twisting, tapering glass column
   const twist = new THREE.CylinderGeometry(1, 1, 38, 24, 60);
   { const p = twist.attributes.position; for (let i = 0; i < p.count; i++) { const u = (p.getY(i) + 19) / 38, a = Math.atan2(p.getZ(i), p.getX(i)), q = a + u * 2.1, k = Math.hypot(p.getX(i), p.getZ(i)) * (2.9 - u * 1.35) * (1 + 0.1 * Math.cos(3 * a)); p.setXYZ(i, Math.cos(q) * k, p.getY(i), Math.sin(q) * k); } twist.computeVertexNormals(); }
-  const st = add(group, twist, new THREE.MeshStandardMaterial({ color: '#26406a', roughness: 0.2, metalness: 0.4, emissive: '#bfe4ff', emissiveMap: facade('#aee0ff'), emissiveIntensity: 1.25, fog: false }), 17, 17.8, -66, false);
+  add(group, twist, new THREE.MeshStandardMaterial({ color: '#26406a', roughness: 0.2, metalness: 0.4, emissive: '#bfe4ff', emissiveMap: facade('#aee0ff'), emissiveIntensity: 1.25, fog: false }), 17, 17.8, -66, false);
 
   // World Financial Center, the bottle opener
   const wf = new THREE.Shape([[-2.3, 0], [2.3, 0], [1.9, 30], [-1.9, 30]].map(([x, y]) => new THREE.Vector2(x, y)));

@@ -24,7 +24,7 @@ export class Brain {
     this.dir = `${STATE}${who}/`; this.sessionFile = `${STATE}${who}.session`;
     mkdirSync(this.dir, { recursive: true });
     const hook = [{ hooks: [{ type: 'http', url: `http://127.0.0.1:${PORT}/hook?who=${who}`, timeout: 2 }] }];
-    writeFileSync(`${this.dir}settings.json`, JSON.stringify({ hooks: { UserPromptSubmit: hook, PreToolUse: hook, PostToolUse: hook, Stop: hook } }));
+    writeFileSync(`${this.dir}settings.json`, JSON.stringify({ hooks: { PreToolUse: hook, PostToolUse: hook } }));
     writeFileSync(`${this.dir}mcp.json`, JSON.stringify({ mcpServers: { santa: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${who}` } } }));
   }
   /** The running turn was cut off, so any tool call that still arrives belongs to a question nobody is waiting on. */

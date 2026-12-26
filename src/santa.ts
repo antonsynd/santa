@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { AnimName, Outfit } from '../shared/types.ts';
-import { paint } from './backdrops/kit.ts';
+import { add, joint, paint } from './backdrops/kit.ts';
 import { M, type Moment } from './follow.ts';
-import { disposeTree, furMaterial, puffs3d, ring, rng, taper, trim, type Puff } from './fluff.ts';
+import { disposeTree, furMaterial, puffs3d, ring, rng, taper, trim, turnToward, type Puff } from './fluff.ts';
 
 export type Attitude = 'idle' | 'listen' | 'think' | 'talk';
 
@@ -134,23 +134,11 @@ export function createSanta(mrs = false) {
   const fur = furMaterial();
   const hair = furMaterial();
 
-  const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0) => {
-    const o = new THREE.Mesh(g, m);
-    o.position.set(x, y, z);
-    o.castShadow = o.receiveShadow = true;
-    parent.add(o);
-    return o;
-  };
-  const joint = (parent: THREE.Object3D, x: number, y: number, z: number) => {
-    const o = new THREE.Group();
-    o.position.set(x, y, z);
-    parent.add(o);
-    return o;
-  };
+  const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0) => add(parent, g, m, x, y, z);
 
   // under the suit: heart-print boxers, or red long johns, and striped socks
   const cloth: THREE.Mesh[] = [], boots: THREE.Mesh[] = [], fluff: THREE.Object3D[] = [], shorts: THREE.Object3D[] = [], buttons: THREE.Object3D[] = [];
-  const bare = new THREE.MeshPhysicalMaterial({ color: '#f7c4a4', roughness: 0.62, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffb59a'), emissive: '#ff8a60', emissiveIntensity: 0.05 });
+  const bare = skin.clone();
   const knit = new THREE.MeshPhysicalMaterial({ color: '#c22a33', roughness: 0.95, sheen: 0.6, sheenColor: new THREE.Color('#ff9a90'), map: paint(64, 64, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#00000024'; for (let i = 0; i < 8; i++) c.fillRect(i * 8, 0, 3, 64); }, [22, 1]) });
   const heart = (c: CanvasRenderingContext2D, x: number, y: number, s: number) => { c.beginPath(); c.moveTo(x, y + s * 0.9); c.bezierCurveTo(x - s * 1.5, y - s * 0.1, x - s * 0.75, y - s * 1.15, x, y - s * 0.35); c.bezierCurveTo(x + s * 0.75, y - s * 1.15, x + s * 1.5, y - s * 0.1, x, y + s * 0.9); c.fill(); };
   const print = (rep: [number, number]) => new THREE.MeshPhysicalMaterial({ roughness: 0.85, side: THREE.DoubleSide, map: paint(256, 256, (c) => { c.fillStyle = '#fffaf2'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#e02a3c'; for (const [x, y] of [[64, 64], [192, 192]]) heart(c, x, y, 34); }, rep) });
@@ -194,14 +182,13 @@ export function createSanta(mrs = false) {
   const hem = [0.06, 0.1, 0.14, 0.175].map((u) => { const p = profile.getPointAt(u); return new THREE.Vector3(0, p.y, p.x * 0.94 + 0.005); });
   if (!mrs) { const h = trim(hem, 0.085, fur, 7, false); torso.add(h); fluff.push(h); }
 
-  const belt = mesh(new THREE.LatheGeometry([[0.88, 1.03], [0.935, 1.045], [0.94, 1.14], [0.935, 1.235], [0.88, 1.25]].map(([x, y]) => new THREE.Vector2(x, y)), 64), leather, torso);
-  belt.scale.z = 0.95; fluff.push(belt);
-  const buckle = joint(torso, 0, 1.14, 0.915); fluff.push(buckle);
-  for (const [w, h, x, y] of [[0.4, 0.06, 0, 0.14], [0.4, 0.06, 0, -0.14], [0.06, 0.34, -0.17, 0], [0.06, 0.34, 0.17, 0], [0.2, 0.045, 0.06, 0]] as const)
-    mesh(new RoundedBoxGeometry(w, h, 0.07, 3, 0.02), gold, buckle, x, y, 0);
-
-  if (mrs) {
-    belt.removeFromParent(); buckle.removeFromParent(); belt.geometry.dispose();
+  if (!mrs) {
+    const belt = mesh(new THREE.LatheGeometry([[0.88, 1.03], [0.935, 1.045], [0.94, 1.14], [0.935, 1.235], [0.88, 1.25]].map(([x, y]) => new THREE.Vector2(x, y)), 64), leather, torso);
+    belt.scale.z = 0.95; fluff.push(belt);
+    const buckle = joint(torso, 0, 1.14, 0.915); fluff.push(buckle);
+    for (const [w, h, x, y] of [[0.4, 0.06, 0, 0.14], [0.4, 0.06, 0, -0.14], [0.06, 0.34, -0.17, 0], [0.06, 0.34, 0.17, 0], [0.2, 0.045, 0.06, 0]] as const)
+      mesh(new RoundedBoxGeometry(w, h, 0.07, 3, 0.02), gold, buckle, x, y, 0);
+  } else {
     // an apron with a frill, a ribbon round the waist, a fur collar and a brooch
     const linen = new THREE.MeshPhysicalMaterial({ roughness: 0.9, sheen: 0.4, side: THREE.DoubleSide, map: paint(256, 256, (c) => { c.fillStyle = '#fffaf1'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#d8485a'; for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) { c.beginPath(); c.arc(32 + i * 64 + (k % 2) * 32, 32 + k * 64, 7, 0, 7); c.fill(); } }) });
     const cut = [0.12, 0.2, 0.3, 0.4, 0.5].map((u) => profile.getPointAt(u)), apron = mesh(new THREE.LatheGeometry(cut.map((p) => new THREE.Vector2(p.x + 0.025, p.y)), 40, -0.78, 1.56), linen, torso); apron.scale.z = 0.95;
@@ -299,9 +286,8 @@ export function createSanta(mrs = false) {
   puffy.push({ at: new THREE.Vector3(0, -0.87, 0.47), r: 0.11 });
   beard.add(puffs3d(puffy, hair)); beard.visible = !mrs;
 
-  const tacheHidden = mrs;
   // moustache: two smooth swooshes with curled tips
-  const tache = joint(head, 0, -0.15, 0.585); tache.visible = !tacheHidden;
+  const tache = joint(head, 0, -0.15, 0.585); tache.visible = !mrs;
   for (const s of [-1, 1]) mesh(taper(new THREE.CatmullRomCurve3([[-0.01, 0.012, 0.03], [0.08, -0.012, 0.045], [0.19, -0.03, 0.0], [0.29, 0.0, -0.075], [0.345, 0.062, -0.125]].map(([x, y, z]) => new THREE.Vector3(s * x, y, z))), (u) => 0.012 + 0.066 * (1 - u) ** 0.75 * Math.min(1, 0.72 + u * 3), 40, 20), hair, tache);
 
   // hair round the back and sides
@@ -359,7 +345,7 @@ export function createSanta(mrs = false) {
   // walking: where to, how fast, and what to do on arrival
   let going: { to: THREE.Vector3; run: boolean; then?: () => void; age: number } | null = null, speed = 0, gait = 0, heading: number | null = null, obstacles: THREE.Vector3[] = [];
   const way = new THREE.Vector3(), aside = new THREE.Vector3();
-  function turn(yaw: number, dt: number, k: number) { let d = (yaw - group.rotation.y) % (PI * 2); if (d > PI) d -= PI * 2; if (d < -PI) d += PI * 2; group.rotation.y += d * (1 - Math.exp(-dt * k)); }
+  function turn(yaw: number, dt: number, k: number) { group.rotation.y = turnToward(group.rotation.y, yaw, dt, k); }
   function stride(dt: number) {
     const at = group.position;
     if (!going || (clip && !going.run)) { speed = damp(speed, 0, 10, dt); turn(heading ?? Math.atan2(-at.x, 9.5 - at.z) * 0.85, dt, 5); return; }

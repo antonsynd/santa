@@ -16,6 +16,8 @@ export function add(parent: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Ma
   return o;
 }
 
+export function joint(parent: THREE.Object3D, x = 0, y = 0, z = 0) { const o = new THREE.Group(); o.position.set(x, y, z); parent.add(o); return o; }
+
 export function scatter(g: THREE.BufferGeometry, m: THREE.Material, items: { p: [number, number, number]; s: number | [number, number, number]; r?: number; c?: string }[]) {
   const o = new THREE.InstancedMesh(g, m, items.length);
   const d = new THREE.Object3D(), c = new THREE.Color();
@@ -45,6 +47,17 @@ export function ground(color: string, bumps: number, m: Partial<THREE.MeshPhysic
   const o = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ color, roughness: 0.9, ...m }));
   o.receiveShadow = true;
   return o;
+}
+
+/** Ground covered in glinting snow. */
+export function snowfield(bumps: number) {
+  const land = ground('#c8d6f0', bumps, { roughness: 0.85, sheen: 0.7, sheenColor: new THREE.Color('#a9c8ff'), sheenRoughness: 0.5 });
+  sparkle(land.material); return land;
+}
+/** A wood of snowy firs. Only the near ones cast shadows; those far away never reach the light. */
+export function forest(items: Parameters<typeof scatter>[2], green: string, cap: THREE.Material) {
+  const near = items.filter((i) => Math.hypot(i.p[0], i.p[2]) < 24), far = items.filter((i) => !near.includes(i)), leaf = std(green, 0.95), fir = pine(false), snow = pine(true);
+  return [near, far].flatMap((part) => [scatter(fir, leaf, part), scatter(snow, cap, part)].map((m) => { m.castShadow = part === near; return m; }));
 }
 
 /** A string of coloured bulbs that twinkle one by one. */

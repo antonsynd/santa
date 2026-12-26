@@ -42,6 +42,7 @@ const BUILD: Record<PropName, (g: THREE.Group) => Tick | void> = {
       for (const s of [-1, 1]) { const b = add(o, new THREE.TorusGeometry(w * 0.16, w * 0.045, 10, 24), m, s * w * 0.15, h / 2 + w * 0.1, 0); b.rotation.set(0.3, 0.5 * s, s * 0.6); b.scale.y = 0.7; }
     };
     box(0, 0, 0, 0.62, 0.5, '#c8202f', '#ffd98a', 0.3); box(0.55, 0, 0.25, 0.42, 0.36, '#1f7a4a', '#f4efe4', -0.4); box(-0.08, 0.5, 0, 0.4, 0.3, '#2f6fc4', '#ffffff', 0.9); box(-0.58, 0, 0.2, 0.36, 0.44, '#f0b63c', '#c8202f', 0.2);
+    bake(g);
   },
   snowman(g) {
     const snow = std('#f6f9ff', 0.95), coal = std('#15171c', 0.6);
@@ -89,6 +90,7 @@ const BUILD: Record<PropName, (g: THREE.Group) => Tick | void> = {
   candy_canes(g) {
     const r = std('#d8202f', 0.25), w = std('#fffaf2', 0.25);
     [[-0.35, 0, 0.12, 1], [0.35, 0.1, -0.15, 1.2]].forEach(([x, z, tilt, s]) => { const o = new THREE.Group(); o.position.set(x, 0, z); o.rotation.z = tilt; o.scale.setScalar(s); g.add(o); const c = new THREE.CatmullRomCurve3([[0, -0.1], [0, 0.6], [0, 1.25], [0.08, 1.52], [0.3, 1.62], [0.52, 1.5], [0.58, 1.25]].map(([a, b]) => new THREE.Vector3(a, b, 0))); const N = 22; for (let i = 0; i < N; i++) { const pts = [0, 0.5, 1].map((k) => c.getPointAt((i + k) / N)); add(o, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 6, 0.095, 18), i % 2 ? r : w); } for (const u of [0, 1]) { const p = c.getPointAt(u); add(o, new THREE.SphereGeometry(0.095, 18, 14), u ? r : w, p.x, p.y, 0); } });
+    bake(g);
   },
   gingerbread(g) {
     const o = new THREE.Group(); o.position.y = 0.75; g.add(o); const m = std('#a8622c', 0.85), ice = std('#fff6ea', 0.6);

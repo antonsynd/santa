@@ -26,9 +26,9 @@ node scripts/talk.ts <outdir> "Santa, fart!" clip.wav         # typed text, or a
 
 ## Working while the party is running
 
-- Saving a file changes the live show. `src/` hot-reloads, `effects/*.js` reloads on stage, `prompts/*.md` restarts that Claude in the same conversation, and `bridge/` or `shared/` restarts the bridge. For risky work, use a clone on other ports.
+- Saving a file changes the live show. `src/` hot-reloads, `effects/*.js` reloads on stage, `prompts/*.md` restarts that Claude in the same conversation, and `bridge/` or `shared/` restarts the bridge. For risky work, use a clone with other ports.
 - The bridge accepts one page. A newer one "benches" the older, so running `shots.ts` or `talk.ts` disconnects the guests' screen.
-- The ports are literals: 5173 (page), 8787 (bridge) and 8765 (speech) appear in `vite.config.ts` (including the CSP), `bridge/config.ts`, `src/net.ts` and `scripts/`.
+- All three ports are in `shared/ports.ts`. Change them there to run a second copy next to the live one.
 
 ## Architecture
 
@@ -56,7 +56,7 @@ node scripts/talk.ts <outdir> "Santa, fart!" clip.wav         # typed text, or a
 
 - **A gag:** its name in `GAGS` (`shared/types.ts`), the movement in `src/santa.ts`, timing and props in `src/gags.ts`, noises in `src/silly.ts`, and the `gag` tool description.
 - **A scene:** `SCENES` (and `HOMES` if it is one of Santa's own places) in `shared/types.ts`, a file in `src/backdrops/`, the map and hot-reload line in `src/main.ts`, `moodFor` in `bridge/world.ts`, and the `set_scene` description.
-- **Someone who speaks:** the types in `shared/types.ts`, `VOICE` in `bridge/speech.ts`, `PITCH` in `src/sound.ts`, `NAMES` in `src/ui.ts`, a colour in `src/style.css`, their names in `shared/wake.ts`, and `prompts/santa.md`.
+- **Someone who speaks:** the types in `shared/types.ts`, `VOICE` in `bridge/speech.ts`, `PITCH` in `src/sound.ts`, `NAMES` in `src/ui.ts`, a colour in `src/style.css`, their names in `shared/wake.ts` (the call and `question`) and in `PROMPT` in `bridge/speech.ts`, and `prompts/santa.md`.
 
 ## Constraints
 

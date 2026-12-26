@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { paint } from './backdrops/kit.ts';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 /** Last touch on every frame: a warm and cool grade, a vignette, fine grain, and the snow flurry between scenes. */
@@ -37,15 +38,13 @@ export function createFinish() {
 }
 
 /** A soft dark patch, so things stand on the ground instead of hovering over it. */
-let blob: THREE.CanvasTexture | null = null;
+let blob: THREE.Texture | null = null;
 export function contact(w: number, d: number, opacity = 0.42) {
-  if (!blob) {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const x = c.getContext('2d')!, g = x.createRadialGradient(64, 64, 4, 64, 64, 64);
+  blob ??= paint(128, 128, (x) => {
+    const g = x.createRadialGradient(64, 64, 4, 64, 64, 64);
     g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.45, 'rgba(0,0,0,.62)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-    blob = new THREE.CanvasTexture(c);
-  }
+  });
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: blob.clone(), color: '#0a1430', transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
   m.rotation.x = -Math.PI / 2; m.position.y = 0.012; m.renderOrder = 1;
   return m;

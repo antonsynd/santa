@@ -69,4 +69,3 @@ export function createUI(host: HTMLElement, on: { text(t: string): void; micDown
   api.phase('offline');
   return api;
 }
-export type UI = ReturnType<typeof createUI>;

@@ -21,8 +21,8 @@ import { createMusic, type Quiet } from './music.ts';
 import { createMic } from './mic.ts';
 import { connect } from './net.ts';
 import * as sound from './sound.ts';
-import { disposeTree } from './fluff.ts';
-import { afterWake } from '../shared/wake.ts';
+import { disposeTree, pick } from './fluff.ts';
+import { question } from '../shared/wake.ts';
 import { puffs, type Backdrop } from './backdrops/kit.ts';
 import * as village from './backdrops/village.ts';
 import * as workshop from './backdrops/workshop.ts';
@@ -39,32 +39,35 @@ let scenes: Record<SceneName, { create(): Backdrop }> = { village, workshop, fac
 const stage = createStage(document.getElementById('stage') as HTMLCanvasElement);
 let santa = createSanta(), snow = createSnow(), props = createProps();
 stage.scene.add(santa.group, snow.object, props.root);
-let effects = createEffects(stage, () => santa, sound.level, (name, error) => net.send({ t: 'effectCrashed', name, error }));
+const crashed = (name: string, error: string) => net.send({ t: 'effectCrashed', name, error });
+let effects = createEffects(stage, () => santa, sound.level, crashed);
 const bang = () => sound.fx.boom();
 let party = createCelebration(bang);
 const feet = [-1, 1].map((s) => { const c = contact(0.95, 1.15, 0.55); c.position.set(s * 0.34, 0.013, 0.1); return c; });
 const shade = Object.assign(contact(3.2, 2.4, 0.3), { name: 'santa-shadow' });
 stage.scene.add(party.root, ...feet, shade);
+/** Everything standing on the floor, and how much of the stage this screen shows. */
+const standing = () => props.root.children.map((c) => c.position).filter((p) => p.y < 1), wide = () => Math.min(1.1, stage.camera.aspect / 1.78);
 const hands = {
   camera: stage.camera as THREE.Camera,
-  obstacles: () => [...props.root.children.map((c) => c.position).filter((p) => p.y < 1), ...(missus.here ? [missus.her.group.position] : [])],
-  santaAt: () => santa.group.position,
-  santa(what: 'laugh' | 'look' | 'stay') { if (what === 'stay') santa.stay(); if (what === 'laugh' && ph !== 'listening') santa.play('laugh'); },
+  obstacles: () => [...standing(), ...(missus.here ? [missus.her.group.position] : [])],
+  wide, santaAt: () => santa.group.position,
+  santa(what: 'laugh' | 'stay') { if (what === 'stay') santa.stay(); if (what === 'laugh' && ph !== 'listening') santa.play('laugh'); },
   sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh', loud = 1) { sound.fx[what](loud); },
 };
-const household = { santa: () => santa, props: () => props.root.children.map((c) => c.position).filter((p) => p.y < 1), wide: () => Math.min(1.1, stage.camera.aspect / 1.78), wish: (here: boolean) => net.send({ t: 'missus', here }) };
+const household = { santa: () => santa, props: standing, wide, wish: (here: boolean) => net.send({ t: 'missus', here }) };
 let missus = createMissus(household);
 stage.scene.add(missus.root);
 let friends = createFriends(hands);
 stage.scene.add(friends.root);
-const roamer = { santa: () => santa, friends: () => friends, props: hands.obstacles, wide: () => Math.min(1.1, stage.camera.aspect / 1.78), hoho: () => net.send({ t: 'hoho' }), travel };
+const roamer = { santa: () => santa, friends: () => friends, props: hands.obstacles, wide, hoho: () => net.send({ t: 'hoho' }), travel };
 /** He strolls anywhere, his own places most. He leaves the beach, space or Shanghai only if he wandered there himself, and any place a guest just chose is kept for ten minutes. */
 function travel() {
   const mine = (s: SceneName) => (HOMES as readonly string[]).includes(s);
   if (!shown || !(world.strolled || mine(shown)) || performance.now() < stayUntil) return;
   const rest = SCENES.filter((s) => s !== shown).flatMap((s) => mine(s) ? [s, s] : [s]);
   strolling = true; setTimeout(() => { strolling = false; }, 6000);
-  net.send({ t: 'wander', to: rest[Math.floor(Math.random() * rest.length)] });
+  net.send({ t: 'wander', to: pick(rest) });
 }
 let roam = createRoam(roamer);
 const theatre = { santa: () => santa, audio: sound.audio, out: sound.effectsOut, ready: sound.unlocked, giggle: () => friends.giggle() };
@@ -159,10 +162,6 @@ function wake() {
   listening = true; handsFree = true; woken = true; quietFor = 0; spokeUp = false; lastText = ''; textAt = pressedAt = performance.now();
   roam.call(); waiting = null; ui.saidDone(0); mic.start(false); sound.fx.listen(); ui.heard('', '', false); ui.wake(false); refresh();
 }
-/** What was said besides calling Santa. The bridge already heard the wake word, so a clipped "Hey" is fine here. */
-const question = (text: string) => (afterWake(text) ?? text
-  .replace(/^[\s\p{P}]*(?:(?:hey|hay|hi|hello|ok|okay|yo|dear)[\s\p{P}]*(?:\p{Script=Latin}+)?|santa|sandra|sana)/iu, '') // "Hey Pep": a greeting and one word is still only the call
-  .replace(/^[\s\p{P}]*(?:嘿|嗨|喂|诶|欸|哎|哈[喽啰罗]?|你好?|您好?)?[\s\p{P}]*(?:[圣聖][诞誕]?(?:老人?|老?公公?|老?爷爷?)?|皮皮?|朱朱?|小鹿?|驯鹿?|小精灵?)?/u, '')).replace(/[\s\p{P}]/gu, '');
 function giveUp() { mic.stop(); listening = false; net.send({ t: 'mic', on: false, cancel: true }); ui.heard('', '', true); refresh(); }
 function release() {
   held = false;
@@ -197,7 +196,7 @@ const controls: Controls = {
     if (i >= 0 && i < ANIMS.length) santa.play(ANIMS[i]);
     else if (k === '9') celebrate('fireworks');
     else if (k === '0') celebrate('confetti');
-    else if (k === 'g') santa.play(GAGS[Math.floor(Math.random() * GAGS.length)]);
+    else if (k === 'g') santa.play(pick(GAGS));
     else if (k === 'm') ui.toast(music.toggle() ? 'Music on' : 'Music off', 1500);
     else if (k === '-' || k === '=' || k === '+') ui.toast(`Music ${music.louder(k === '-' ? -10 : 10)}%`, 1200);
     else if (k === 'w') { wakeOn = !wakeOn; localStorage.setItem('wake', wakeOn ? 'on' : 'off'); standby(); ui.toast(wakeOn ? 'Say “Hey Santa” any time' : 'Wake word off. Use the button', 2600); }
@@ -225,7 +224,7 @@ function receive(m: ToPage) {
     case 'transcript':
       { const all = m.committed + m.tentative; if (all !== lastText) { lastText = all; textAt = performance.now(); } if (woken && listening) spokeUp = !!question(all); }
       ui.heard(m.committed, m.tentative, m.final); if (m.final && !m.committed) { thinking = false; ui.toast('Santa didn’t catch that', 2200); refresh(); } break;
-    case 'say': if (!listening) { sound.say(m.turn, m.text, m.audio, m.who, m.loud); } break;
+    case 'say': if (!listening) { sound.say(m.text, m.audio, m.who, m.loud); } break;
     case 'turn': thinking = m.state === 'start'; refresh(); break;
     case 'chat': saved.chat = m; ui.chat(m.lines); break;
     case 'jobs': saved.jobs = m; ui.jobs(m.jobs); friends.work(m.jobs.some((j) => j.state === 'working')); break;
@@ -331,8 +330,8 @@ function frame(ms: number) {
   // before the first click the camera waits high over the scene; then it swoops down to Santa
   if (started) intro = Math.max(0, intro - dt / 4.2);
   const far = intro * intro * intro * (intro * (intro * 6 - 15) + 10);
-  const wide = Math.max(1, 1.62 / stage.camera.aspect);
-  stage.camera.position.set(Math.sin(T * 0.11) * 0.5, 2.28 + Math.sin(T * 0.17) * 0.09, (9.5 - zoom * 0.8) * wide);
+  const back = Math.max(1, 1.62 / stage.camera.aspect); // a narrow window needs the camera further away
+  stage.camera.position.set(Math.sin(T * 0.11) * 0.5, 2.28 + Math.sin(T * 0.17) * 0.09, (9.5 - zoom * 0.8) * back);
   if (far > 0) { stage.camera.position.x += far * (-3.4 + Math.sin(T * 0.07) * 0.8); stage.camera.position.y += far * 2.1; stage.camera.position.z += far * 5.2; }
   // the camera drifts a little toward him when he wanders, but never chases him off stage
   const him = THREE.MathUtils.clamp(santa.group.position.x, -3, 3) * 0.16; aim.x += (him - aim.x) * Math.min(1, dt * 1.2);
@@ -347,7 +346,7 @@ const ray = new THREE.Raycaster();
 stage.renderer.domElement.addEventListener('pointerdown', (e) => {
   ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), stage.camera);
   if (friends.poke(ray)) sound.fx.pop();
-  else if (ph === 'ready' && ray.intersectObject(santa.group, true).length) santa.play((['laugh', 'wave', 'spin', 'shrug'] as const)[Math.floor(Math.random() * 4)]);
+  else if (ph === 'ready' && ray.intersectObject(santa.group, true).length) santa.play(pick(['laugh', 'wave', 'spin', 'shrug'] as const));
 });
 
 void begin();
@@ -365,7 +364,7 @@ if (import.meta.hot) {
   import.meta.hot.accept('./gags.ts', (m) => { if (!m) return; gags.dispose(); gags = m.createGags(theatre); gags.dressed(world.outfit, false); stage.scene.add(gags.root); });
   import.meta.hot.accept('./roam.ts', (m) => { if (m) roam = m.createRoam(roamer); });
   import.meta.hot.accept('./music.ts', (m) => { if (!m) return; const play = music.on; music.dispose(); music = m.createMusic(document.body, jukebox); music.toggle(play); if (ph) music.duck(HUSH[ph]); });
-  import.meta.hot.accept('./effects.ts', (m) => { if (!m) return; effects.dispose(); effects = m.createEffects(stage, () => santa, sound.level, (name: string, error: string) => net.send({ t: 'effectCrashed', name, error })); void effects.sync(world, sources); });
+  import.meta.hot.accept('./effects.ts', (m) => { if (!m) return; effects.dispose(); effects = m.createEffects(stage, () => santa, sound.level, crashed); void effects.sync(world, sources); });
   import.meta.hot.accept('./ui.ts', (m) => { if (!m) return; ui.dispose(); ui = m.createUI(document.getElementById('ui')!, uiEvents); ui.openGate(started && !awake); ui.wake(waiting === 'wake', waiting === 'stop'); ui.voice(speechUp); ph = null; refresh(); if (saved.chat) receive(saved.chat); if (saved.jobs) receive(saved.jobs); });
   import.meta.hot.accept('./input.ts', (m) => { if (!m) return; input.dispose(); input = m.createInput(controls); });
   const swap = (name: SceneName) => (m: unknown) => { if (!m) return; scenes = { ...scenes, [name]: m as { create(): Backdrop } }; if (shown === name) setBackdrop(name, true); };
@@ -378,5 +377,5 @@ if (import.meta.hot) {
   import.meta.hot.accept('./backdrops/shanghai.ts', swap('shanghai'));
 }
 
-// a handle for checks in the console and in scripts/check.ts
+// a handle for checks in the console and in scripts/shots.ts and talk.ts
 Object.assign(window, { __santa: { get s() { return santa; }, stage, get music() { return music.state; }, get friends() { return friends; }, get follow() { return follow; }, get roam() { return roam; }, get gags() { return gags; }, get missus() { return missus; }, party: celebrate, get spoke() { return spokeUp; }, question, skip: () => { started = true; intro = 0; }, apply: (w: Partial<World>) => apply({ ...world, ...w }, sources), get world() { return world; }, get state() { return { phase: ph, online, listening, thinking, level: stage.level, fps: Math.round(1 / stage.frameTime), effects: effects.names(), draws: stage.renderer.info.render.calls }; } } });

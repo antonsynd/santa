@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ESNext", "module": "ESNext", "moduleResolution": "bundler",
     "lib": ["ESNext", "DOM", "DOM.Iterable"], "types": ["vite/client", "node"],
-    "strict": true, "noEmit": true, "skipLibCheck": true,
+    "strict": true, "noUnusedLocals": true, "noUnusedParameters": true, "noEmit": true, "skipLibCheck": true,
     "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true
   },
   "include": ["src", "bridge", "shared", "scripts"]

@@ -2,10 +2,10 @@ import { audio } from './sound.ts';
 
 /** Opens the mic once and keeps it ready, but only passes audio on while someone talks to Santa or while waiting for "Hey Santa". */
 export function createMic(onPcm: (d: ArrayBuffer) => void, onLost: () => void) {
-  let ready: Promise<void> | null = null, live = false, standby = false, level = 0, stream: MediaStream | null = null;
+  let ready: Promise<void> | null = null, live = false, standby = false, level = 0;
   let last: ArrayBuffer[] = [], unplug = () => {};
   const open = () => ready ??= (async () => {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     for (const t of stream.getTracks()) t.onended = () => { unplug(); ready = null; live = standby = false; onLost(); };
     const c = audio();
     await c.audioWorklet.addModule('/mic-worklet.js');
@@ -30,6 +30,5 @@ export function createMic(onPcm: (d: ArrayBuffer) => void, onLost: () => void) {
     standby(on: boolean) { standby = on; },
     start(fresh = true) { live = true; standby = false; if (!fresh) { last = []; return; } for (const d of last) onPcm(d); last = []; },
     stop() { live = false; },
-    dispose() { stream?.getTracks().forEach((t) => t.stop()); },
   };
 }

@@ -38,10 +38,10 @@ export function createGags(on: Theatre) {
   };
   const cookie = prop(new THREE.Group()), bites = [0, 1, 2].map((n) => { const b = bite(n); cookie.add(b); return b; });
   const cream = std('#fffaf0', 0.55), pie = prop(new THREE.Group()), tin = fuse([[new THREE.CylinderGeometry(0.46, 0.34, 0.14, 32), '#d9a55c', 0, 0, 0, PI / 2]], 0.7), whip = new THREE.Group(); pie.add(tin, whip); tin.position.z = -0.08;
-  const blob = (R: number, list: [number, number, number, number][], into: THREE.Object3D) => { for (const [x, y, z, r] of list) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), cream); m.position.set(x, y, z); m.scale.z = 0.6; m.castShadow = true; into.add(m); } return R; };
-  blob(0, [[0, 0, 0.02, 0.24], ...Array.from({ length: 9 }, (_, i): [number, number, number, number] => [Math.cos(i * 0.698) * 0.28, S(i * 0.698) * 0.28, 0, 0.13])], whip);
-  const mess = new THREE.Group(); blob(0, [[0, 0.02, 0.5, 0.3], [0.24, 0.12, 0.44, 0.2], [-0.25, 0.1, 0.44, 0.21], [0.1, 0.24, 0.45, 0.2], [-0.12, 0.25, 0.44, 0.18], [0.2, -0.16, 0.5, 0.18], [-0.18, -0.18, 0.5, 0.2], [0.02, -0.32, 0.54, 0.14], [0.36, -0.05, 0.36, 0.13], [-0.37, -0.04, 0.36, 0.14]], mess); mess.visible = false;
-  const heap = new THREE.Group(); blob(0, [[0, 0.24, 0, 0.5], [0.34, 0.12, 0.1, 0.32], [-0.34, 0.12, 0.08, 0.33], [0.1, 0.1, 0.36, 0.34], [-0.12, 0.12, -0.34, 0.36], [0.05, 0.55, 0.02, 0.3]], heap); heap.children.forEach((c) => { c.scale.z = 1; }); heap.visible = false;
+  const blob = (list: [number, number, number, number][], into: THREE.Object3D) => { for (const [x, y, z, r] of list) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), cream); m.position.set(x, y, z); m.scale.z = 0.6; m.castShadow = true; into.add(m); } };
+  blob([[0, 0, 0.02, 0.24], ...Array.from({ length: 9 }, (_, i): [number, number, number, number] => [Math.cos(i * 0.698) * 0.28, S(i * 0.698) * 0.28, 0, 0.13])], whip);
+  const mess = new THREE.Group(); blob([[0, 0.02, 0.5, 0.3], [0.24, 0.12, 0.44, 0.2], [-0.25, 0.1, 0.44, 0.21], [0.1, 0.24, 0.45, 0.2], [-0.12, 0.25, 0.44, 0.18], [0.2, -0.16, 0.5, 0.18], [-0.18, -0.18, 0.5, 0.2], [0.02, -0.32, 0.54, 0.14], [0.36, -0.05, 0.36, 0.13], [-0.37, -0.04, 0.36, 0.14]], mess); mess.visible = false;
+  const heap = new THREE.Group(); blob([[0, 0.24, 0, 0.5], [0.34, 0.12, 0.1, 0.32], [-0.34, 0.12, 0.08, 0.33], [0.1, 0.1, 0.36, 0.34], [-0.12, 0.12, -0.34, 0.36], [0.05, 0.55, 0.02, 0.3]], heap); heap.children.forEach((c) => { c.scale.z = 1; }); heap.visible = false;
   const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), new THREE.MeshPhysicalMaterial({ color: '#bfe6ff', transparent: true, opacity: 0.62, roughness: 0.05, clearcoat: 1, depthWrite: false })); bubble.visible = false;
   const egg = prop(new THREE.Mesh(new THREE.SphereGeometry(0.2, 28, 20).scale(0.85, 1.12, 0.85), new THREE.MeshPhysicalMaterial({ color: '#f2b84b', metalness: 0.85, roughness: 0.22, clearcoat: 0.6 }))); egg.castShadow = true;
   const orbit = prop(new THREE.Group()), stars = Array.from({ length: 5 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: star, transparent: true, depthWrite: false })); s.scale.setScalar(0.3); orbit.add(s); return s; });
@@ -130,4 +130,3 @@ export function createGags(on: Theatre) {
     dispose() { snd.hush(); root.removeFromParent(); for (const o of [cookie, mess, heap, bubble]) { o.removeFromParent(); disposeTree(o); } disposeTree(root); for (const t of [soft, zed, star]) t.dispose(); },
   };
 }
-export type Gags = ReturnType<typeof createGags>;

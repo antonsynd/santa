@@ -12,6 +12,9 @@ export function wav(pcm: Buffer) {
   return Buffer.concat([h, pcm]);
 }
 
+/** How loud a piece of audio is, 0 to 32768. */
+const rms = (b: Buffer) => { let s = 0; for (let i = 0; i + 1 < b.length; i += 2) s += b.readInt16LE(i) ** 2; return Math.sqrt(s / (b.length / 2)); };
+
 interface Word { word: string; start: number; end: number }
 interface Heard { words: Word[]; language: string }
 
@@ -65,9 +68,7 @@ export class Listener {
   push(b: Buffer) {
     if (this.ended || this.bytes > RATE * 2 * 90) return;
     this.chunks.push(b); this.bytes += b.length;
-    let s = 0;
-    for (let i = 0; i + 1 < b.length; i += 2) s += b.readInt16LE(i) ** 2;
-    this.peak = Math.max(this.peak, Math.sqrt(s / (b.length / 2)));
+    this.peak = Math.max(this.peak, rms(b));
     this.wake?.();
   }
   end() { this.ended = true; this.wake?.(); }
@@ -155,10 +156,8 @@ export class Standby {
   push(b: Buffer) {
     if (this.over) return;
     this.total += b.length;
-    let s = 0;
-    for (let i = 0; i + 1 < b.length; i += 2) s += b.readInt16LE(i) ** 2;
-    const rms = Math.sqrt(s / (b.length / 2)), loud = rms > Math.max(260, this.floor * 2);
-    this.floor += (Math.min(rms, 2500) - this.floor) * (rms < this.floor ? 0.2 : 0.004);
+    const level = rms(b), loud = level > Math.max(260, this.floor * 2);
+    this.floor += (Math.min(level, 2500) - this.floor) * (level < this.floor ? 0.2 : 0.004);
     if (!this.segment) {
       this.before.push(b); if (this.before.length > 6) this.before.shift();
       if (!loud) return;

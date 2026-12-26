@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { FriendAct, FriendName, SceneName } from '../shared/types.ts';
-import { add, bake, bow, glow, paint, std } from './backdrops/kit.ts';
+import type { Cast, FriendAct, FriendName, SceneName } from '../shared/types.ts';
+import { add, bake, bow, glow, joint, paint, std } from './backdrops/kit.ts';
 import { contact } from './finish.ts';
-import { disposeTree, taper } from './fluff.ts';
+import { disposeTree, taper, turnToward } from './fluff.ts';
 
 /**
  * Pip and Juniper, the elves who build things, and Comet the reindeer. They wander, chat, nap and
@@ -14,7 +14,8 @@ type Step = { go: THREE.Vector3; run?: boolean } | { act: Act; secs: number; fac
 export interface Stagehands {
   camera: THREE.Camera;
   obstacles(): THREE.Vector3[];
-  santa(what: 'laugh' | 'look' | 'stay', at?: THREE.Vector3): void;
+  santa(what: 'laugh' | 'stay'): void;
+  wide(): number;
   santaAt(): THREE.Vector3;
   sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh', loud?: number): void;
 }
@@ -24,7 +25,6 @@ interface Rig { root: THREE.Group; sway: THREE.Group; head: THREE.Group; legs: T
 
 const S = Math.sin, PI = Math.PI, V = THREE.Vector3;
 const v = (x: number, y: number, z: number) => new V(x, y, z);
-const joint = (p: THREE.Object3D, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); p.add(g); return g; };
 const curve = (...p: [number, number, number][]) => new THREE.CatmullRomCurve3(p.map((q) => v(...q)));
 
 function face(head: THREE.Group, x: number, y: number, z: number, size: number, turn: number) {
@@ -130,6 +130,8 @@ const HOME: Record<FriendName, [number, number]> = { pip: [2.1, -0.5], juniper: 
 const FRONT: Record<FriendName, [number, number]> = { pip: [1.55, 0.75], juniper: [2.35, 0.7], comet: [3.55, -0.7] };
 
 class Friend {
+  /** Where Comet took off. */
+  from?: THREE.Vector3;
   pos = new V(); yaw = 0; steps: Step[] = []; act: { name: Act; t: number; secs: number; face?: 'us' | 'santa' | THREE.Vector3; at?: number; then?: () => void } | null = null;
   asked = false; next = 2 + Math.random() * 4; walk = 0; speed = 0; stuck = 0; blink = 2; shut = -1; lift = 0; rider: Friend | null = null; away = false; talk = 0; phase = Math.random() * 9;
   cur = rest(); shade = contact(0.8, 0.8, 0.45);
@@ -172,7 +174,7 @@ export function createFriends(hands: Stagehands) {
 
   // ---- where they may go ----
   const US = new V(0, 1.6, 9.5), SANTA = new V(0, 2.2, 0);
-  const wide = () => Math.min(1.1, (hands.camera as THREE.PerspectiveCamera).aspect / 1.78);
+  const wide = hands.wide;
   function free(f: Friend, near?: THREE.Vector3): THREE.Vector3 {
     const obs = hands.obstacles(), w = wide(), edge = (q: Friend, z: number) => ((q.isElf ? 3.65 : 3.3) - z * 0.42) * w; // stays in view even when the camera leans in
     for (let i = 0; i < 40; i++) {
@@ -183,16 +185,16 @@ export function createFriends(hands: Stagehands) {
     }
     return v(HOME[f.name][0] * w, 0, HOME[f.name][1]);
   }
-  const put = (f: Friend, [x, z]: [number, number]) => v(x * wide(), 0, z);
+  const put = ([x, z]: [number, number]) => v(x * wide(), 0, z);
 
   // ---- what they do when asked ----
-  function stop(f: Friend) { f.stuck = 0; (f as Friend & { from?: THREE.Vector3 }).from = undefined; f.steps = []; f.act = null; if (f.rider) { const r = f.rider; f.rider = null; r.lift = 0; r.pos.copy(f.pos).add(v(0.8, 0, 0.2)); r.act = null; r.steps = []; } for (const q of all) if (q.rider === f) { q.rider = null; q.steps = []; q.act = null; f.lift = 0; } const g = gifts.get(f); if (g) g.visible = false; for (const t of tools) if (t.f === f) t.m.visible = t.block.visible = false; }
+  function stop(f: Friend) { f.stuck = 0; f.from = undefined; f.steps = []; f.act = null; if (f.rider) { const r = f.rider; f.rider = null; r.lift = 0; r.pos.copy(f.pos).add(v(0.8, 0, 0.2)); r.act = null; r.steps = []; } for (const q of all) if (q.rider === f) { q.rider = null; q.steps = []; q.act = null; f.lift = 0; } const g = gifts.get(f); if (g) g.visible = false; for (const t of tools) if (t.f === f) t.m.visible = t.block.visible = false; }
   function perform(f: Friend, what: FriendAct, asked = true) {
     stop(f); f.asked = asked;
     if (f.away && what !== 'leave') { f.away = false; f.rig.root.visible = true; }
     const other = f === pip ? juniper : pip, q = f.steps, act = (name: Act, secs: number, face: 'us' | 'santa' | THREE.Vector3 = 'us', at?: number, then?: () => void) => q.push({ act: name, secs, face, at, then });
     switch (what) {
-      case 'come_here': q.push({ go: put(f, FRONT[f.name]), run: true }); act(f.isElf ? 'wave' : 'shake', 2.4); act('idle', 7); break;
+      case 'come_here': q.push({ go: put(FRONT[f.name]), run: true }); act(f.isElf ? 'wave' : 'shake', 2.4); act('idle', 7); break;
       case 'wave': act('wave', 2.6); break;
       case 'jump': act('jump', 2.4); break;
       case 'dance': act('dance', 7); break;
@@ -202,23 +204,23 @@ export function createFriends(hands: Stagehands) {
       case 'sleep': act('sleep', 9); act('jump', 0.7); break;
       case 'hug_santa': hands.santa('stay'); q.push({ go: v(SANTA.x + (f.pos.x < SANTA.x ? -1 : 1) * (f === pip ? 1.12 : f === juniper ? 1.3 : 1.9), 0, SANTA.z + (f === pip ? 0.4 : f === juniper ? -0.35 : -0.1)), run: true }); act('hug', 3.4, 'santa', 0.5, () => hands.santa('laugh')); q.push({ go: free(f) }); break;
       case 'snowball_santa': hands.santa('stay'); act('throw', 1.1, 'santa', 0.45, () => lob(f, SANTA.clone().add(v(S(f.phase) * 0.2, -0.5, 0.7)), () => { hands.santa('laugh'); })); act('laugh', 2.2, 'santa'); break;
-      case 'snowball_us': q.push({ go: put(f, FRONT[f.name]), run: true }); act('throw', 1.1, 'us', 0.45, () => lob(f, hands.camera.position.clone().add(v(0, -0.05, -0.8)), () => { splatT = 0; })); act('laugh', 2.6); break;
+      case 'snowball_us': q.push({ go: put(FRONT[f.name]), run: true }); act('throw', 1.1, 'us', 0.45, () => lob(f, hands.camera.position.clone().add(v(0, -0.05, -0.8)), () => { splatT = 0; })); act('laugh', 2.6); break;
       case 'bring_present': if (!f.isElf) { act('jump', 2); break; }
-        q.push({ go: v(5.9 * wide(), 0, -1.3), run: true }, { call: () => { gifts.get(f)!.visible = true; } }, { go: put(f, FRONT[f.name]) }); act('offer', 4, 'us', 3.6, () => { const g = gifts.get(f)!; puff(g.position, 46, GOLD, 2.4, 3); hands.sound('sparkle'); g.visible = false; }); act('jump', 1.4); break;
+        q.push({ go: v(5.9 * wide(), 0, -1.3), run: true }, { call: () => { gifts.get(f)!.visible = true; } }, { go: put(FRONT[f.name]) }); act('offer', 4, 'us', 3.6, () => { const g = gifts.get(f)!; puff(g.position, 46, GOLD, 2.4, 3); hands.sound('sparkle'); g.visible = false; }); act('jump', 1.4); break;
       case 'ride_reindeer': { const e = f.isElf ? f : pip; if (!f.isElf) stop(e); stop(comet); comet.away = false; comet.rig.root.visible = true; comet.asked = e.asked = asked;
         comet.steps.push({ act: 'idle', secs: 6, face: 'us' });
-        e.steps.push({ go: comet.pos.clone().add(v(0.75, 0, 0.1)), run: true }, { call: () => { comet.rider = e; hands.sound('sleigh'); comet.act = null; comet.steps = [{ go: v(-4.3 * wide(), 0, -2.7), run: true }, { act: 'jump', secs: 1.2, face: 'us' }, { go: v(3.9 * wide(), 0, -2.3), run: true }, { go: put(comet, FRONT.comet), run: true }, { act: 'jump', secs: 1.4, face: 'us' }, { call: () => { if (comet.rider !== e) return; comet.rider = null; e.lift = 0; e.pos.copy(comet.pos).add(v(-0.85, 0, 0.35)); e.act = null; e.steps = [{ act: 'cheer', secs: 1.8, face: 'us' }]; } }]; } }, { act: 'ride', secs: 40 }); break; }
+        e.steps.push({ go: comet.pos.clone().add(v(0.75, 0, 0.1)), run: true }, { call: () => { comet.rider = e; hands.sound('sleigh'); comet.act = null; comet.steps = [{ go: v(-4.3 * wide(), 0, -2.7), run: true }, { act: 'jump', secs: 1.2, face: 'us' }, { go: v(3.9 * wide(), 0, -2.3), run: true }, { go: put(FRONT.comet), run: true }, { act: 'jump', secs: 1.4, face: 'us' }, { call: () => { if (comet.rider !== e) return; comet.rider = null; e.lift = 0; e.pos.copy(comet.pos).add(v(-0.85, 0, 0.35)); e.act = null; e.steps = [{ act: 'cheer', secs: 1.8, face: 'us' }]; } }]; } }, { act: 'ride', secs: 40 }); break; }
       case 'fly': if (f.isElf) { act('jump', 3); break; } act('fly', 11, 'us', 0.1, () => hands.sound('sleigh')); break;
       case 'play_chase': if (!f.isElf) { q.push({ go: free(f), run: true }, { go: free(f), run: true }); break; }
         stop(other); other.asked = asked; other.away = false; other.rig.root.visible = true; q.push(...Array.from({ length: 5 }, () => ({ go: free(f), run: true }))); act('laugh', 2); other.steps.push({ chase: f, secs: 9 }, { act: 'laugh', secs: 2, face: f.pos }); break;
       case 'leave': q.push({ go: v((f.pos.x < 0 ? -7 : 7) * wide(), 0, -1.8) }, { call: () => { f.away = true; f.rig.root.visible = false; } }); break;
-      case 'come_back': f.pos.set(7 * wide(), 0, -1.5); q.push({ go: put(f, HOME[f.name]), run: true }); act(f.isElf ? 'wave' : 'shake', 2.4); break;
+      case 'come_back': f.pos.set(7 * wide(), 0, -1.5); q.push({ go: put(HOME[f.name]), run: true }); act(f.isElf ? 'wave' : 'shake', 2.4); break;
     }
   }
 
   // ---- what they do when nobody asks ----
-  let cues: { who: FriendName | 'elves' | 'everyone'; what: FriendAct; at: number }[] = [];
-  let mood: Mood = 'ready', working = false, scene: SceneName = 'village', lastTalk = 0, clock = 0;
+  let cues: { who: Cast; what: FriendAct; at: number }[] = [];
+  let mood: Mood = 'ready', working = false, lastTalk = 0, clock = 0;
   function whim(f: Friend) {
     f.asked = false; const r = Math.random(), other = f === pip ? juniper : pip;
     if (working && f.isElf) { f.steps.push({ act: 'hammer', secs: 5 + Math.random() * 3, face: f.pos.clone().add(v(-0.3, 0, 2)) }); return; }
@@ -249,7 +251,7 @@ export function createFriends(hands: Stagehands) {
     face2(f, Math.atan2(dir.x, dir.z), dt, 9);
     return d < 0.14 || f.stuck > 9;
   }
-  function face2(f: Friend, yaw: number, dt: number, k = 5) { let d = (yaw - f.yaw) % (PI * 2); if (d > PI) d -= PI * 2; if (d < -PI) d += PI * 2; f.yaw += d * (1 - Math.exp(-dt * k)); }
+  function face2(f: Friend, yaw: number, dt: number, k = 5) { f.yaw = turnToward(f.yaw, yaw, dt, k); }
   const spot = (w: 'us' | 'santa' | THREE.Vector3 | undefined) => w === 'us' ? US : w === 'santa' ? SANTA : w;
 
   function bend(f: Friend, p: Pose, a: Act, t: number, secs: number) {
@@ -293,8 +295,8 @@ export function createFriends(hands: Stagehands) {
       a.t += dt; bend(f, p, a.name, a.t, a.secs);
       if (a.then && a.t >= (a.at ?? 0)) { const go = a.then; a.then = undefined; go(); }
       const at = spot(a.face); if (at && a.name !== 'fly' && a.name !== 'ride') face2(f, Math.atan2(at.x - f.pos.x, at.z - f.pos.z) + (f.isElf ? 0 : at === US ? (f.pos.x > 0 ? -0.45 : 0.45) : 0), dt);
-      if (a.name === 'fly') { const k = THREE.MathUtils.smootherstep(a.t, 0, 1.6) * (1 - THREE.MathUtils.smootherstep(a.t, a.secs - 1.8, a.secs)), ang = a.t * 1.25 + 1.2; f.lift = k * (2.75 + S(a.t * 1.7) * 0.35); (f as Friend & { from?: THREE.Vector3 }).from ??= f.pos.clone(); const from = (f as Friend & { from?: THREE.Vector3 }).from!; const w = wide(); tmp.set(S(ang) * 3.3 * w, 0, -1.9 + Math.cos(ang) * 1.0); const old = f.pos.clone(); f.pos.lerpVectors(from, tmp, k); face2(f, Math.atan2(f.pos.x - old.x, f.pos.z - old.z), dt, 6); f.walk += dt * 9; if (k > 0.2) puff(f.pos.clone().add(v(0, f.lift + 0.5, 0)), 2, GOLD, 0.5, 3.5, 0.8); }
-      if (a.t >= a.secs) { if (a.name === 'fly') { (f as Friend & { from?: THREE.Vector3 }).from = undefined; } f.act = null; if (!f.steps.length) f.next = 2 + Math.random() * 5; }
+      if (a.name === 'fly') { const k = THREE.MathUtils.smootherstep(a.t, 0, 1.6) * (1 - THREE.MathUtils.smootherstep(a.t, a.secs - 1.8, a.secs)), ang = a.t * 1.25 + 1.2; f.lift = k * (2.75 + S(a.t * 1.7) * 0.35); f.from ??= f.pos.clone(); const from = f.from; const w = wide(); tmp.set(S(ang) * 3.3 * w, 0, -1.9 + Math.cos(ang) * 1.0); const old = f.pos.clone(); f.pos.lerpVectors(from, tmp, k); face2(f, Math.atan2(f.pos.x - old.x, f.pos.z - old.z), dt, 6); f.walk += dt * 9; if (k > 0.2) puff(f.pos.clone().add(v(0, f.lift + 0.5, 0)), 2, GOLD, 0.5, 3.5, 0.8); }
+      if (a.t >= a.secs) { if (a.name === 'fly') { f.from = undefined; } f.act = null; if (!f.steps.length) f.next = 2 + Math.random() * 5; }
     } else if (!moving) {
       // attention: guests first, then whoever is talking
       if (mood === 'listening') { face2(f, Math.atan2(US.x - f.pos.x, US.z - f.pos.z), dt, 6); if (f.isElf) { p.rOut = 2.15; p.rFwd = -0.35; p.hz = 0.2; p.lean = 0.1; } else p.hz = 0.2; }
@@ -328,7 +330,7 @@ export function createFriends(hands: Stagehands) {
   }
 
   /** Santa's cue. `who` may be one of them or a group. */
-  function cue(who: FriendName | 'elves' | 'everyone', what: FriendAct) {
+  function cue(who: Cast, what: FriendAct) {
       const cast = who === 'everyone' ? all : who === 'elves' ? [pip, juniper] : all.filter((f) => f.name === who);
       if (what === 'ride_reindeer') { perform(cast.find((f) => f.isElf) ?? pip, what); return; }
       if (what === 'play_chase' && cast.length > 1) { perform(pip, what); return; }
@@ -337,7 +339,7 @@ export function createFriends(hands: Stagehands) {
 
   return {
     root,
-    do(who: FriendName | 'elves' | 'everyone', what: FriendAct) { const at = performance.now(); cues = [...cues.filter((c) => at - c.at < 4000), { who, what, at }]; cue(who, what); },
+    do(who: Cast, what: FriendAct) { const at = performance.now(); cues = [...cues.filter((c) => at - c.at < 4000), { who, what, at }]; cue(who, what); },
     say(who: FriendName, loud: number) { const f = all.find((q) => q.name === who)!; f.talk = Math.max(f.talk, loud); if (f.away) { f.away = false; f.rig.root.visible = true; } },
     mood(m: Mood) { mood = m; if (m === 'listening') { lastTalk = clock; for (const f of all) if (!f.asked && f.act && f.act.name !== 'ride') { stop(f); f.next = 2; } } },
     work(on: boolean) { if (working && !on) for (const f of [pip, juniper]) if (!f.asked) { stop(f); f.steps.push({ act: 'cheer', secs: 2.2, face: 'us' }); } if (on && !working) for (const f of [pip, juniper]) f.next = Math.random(); working = on; },
@@ -359,8 +361,7 @@ export function createFriends(hands: Stagehands) {
     },
     /** A new place: start from home, dressed for it. */
     arrive(s: SceneName) {
-      scene = s;
-      for (const f of all) { const gone = f.away; stop(f); (f as Friend & { from?: THREE.Vector3 }).from = undefined; f.lift = 0; f.pos.copy(put(f, HOME[f.name])); f.yaw = 0; f.next = 1.5 + Math.random() * 4; f.away = gone; f.rig.shades.visible = scene === 'beach'; f.rig.bubble.visible = scene === 'space'; if (f.rig.scarf) f.rig.scarf.visible = scene !== 'beach'; }
+      for (const f of all) { const gone = f.away; stop(f); f.lift = 0; f.pos.copy(put(HOME[f.name])); f.yaw = 0; f.next = 1.5 + Math.random() * 4; f.away = gone; f.rig.shades.visible = s === 'beach'; f.rig.bubble.visible = s === 'space'; if (f.rig.scarf) f.rig.scarf.visible = s !== 'beach'; }
       // whatever was asked for along with the new place still happens there
       const fresh = cues.filter((c) => performance.now() - c.at < 4000); cues = []; for (const c of fresh) cue(c.who, c.what);
     },

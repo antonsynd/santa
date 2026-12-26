@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { rng } from '../fluff.ts';
-import { add, bake, bow, candyCane, clock, garland, glow, ground, halo, lights, pine, puffs, scatter, sparkle, std, wreath, type Backdrop } from './kit.ts';
+import { add, bake, bow, candyCane, clock, forest, garland, glow, halo, lights, puffs, scatter, snowfield, std, wreath, type Backdrop } from './kit.ts';
 
 type P3 = [number, number, number];
 
 export function create(): Backdrop {
   const group = new THREE.Group(), r = rng(12), ticks: ((t: number, flicker: number) => void)[] = [];
-  const snowMat = () => sparkle(new THREE.MeshPhysicalMaterial({ color: '#c8d6f0', roughness: 0.85, sheen: 0.7, sheenColor: new THREE.Color('#a9c8ff'), sheenRoughness: 0.5 }));
-  const land = ground('#c3d2ec', 0.55); (land.material as THREE.Material).dispose(); const snow = snowMat(); land.material = snow; group.add(land);
+  const land = snowfield(0.55), snow = land.material; group.add(land);
   const cap = std('#dbe6fa', 0.9);
 
   // drifts: at the houses, round the lamps and along the edges of the picture
@@ -23,14 +22,14 @@ export function create(): Backdrop {
     trees.push({ p: [x, -0.3, -Math.cos(a) * d + 2], s: 0.75 + r() * 0.95, r: r() * 6, c: tones[i % 4] });
   }
   trees.push({ p: [-7.7, -0.1, -4.2], s: 1.3, r: 1 }, { p: [7.9, -0.1, -5], s: 1.4, r: 2 }, { p: [-5.0, -0.1, -7.6], s: 0.72, r: 3 }, { p: [1.4, -0.1, -9.6], s: 0.62, r: 4 }, { p: [-0.9, -0.1, -12], s: 0.95, r: 4 }, { p: [5.4, -0.1, -8.6], s: 0.66, r: 5 });
-  group.add(scatter(pine(false), std('#2a6a4e', 0.95), trees), scatter(pine(true), cap, trees));
+  group.add(...forest(trees, '#2a6a4e', cap));
   // the near ones are dressed
   const twinkle = ['#ffd58a', '#ff6a5a', '#7fd0ff', '#ffa8dc'].map((c) => glow(c, 3));
   for (const f of trees.slice(-6)) for (let i = 0; i < 34; i++) { const u = i / 34, tier = Math.min(5, Math.floor(u * 6)), a = i * 2.4, R = 1.3 * (1 - tier / 6.6) * 0.97; add(group, new THREE.SphereGeometry(0.045, 8, 6), twinkle[i % 4], f.p[0] + Math.sin(a) * R * f.s, f.p[1] + (0.55 + tier * 0.6) * f.s, f.p[2] + Math.cos(a) * R * f.s, false); }
   ticks.push((t, f) => twinkle.forEach((m, i) => { m.emissiveIntensity = (2.3 + Math.sin(t * 1.9 + i * 1.8) * 1.5) * (1 - f * Math.random()); }));
 
   // cottages, no two the same
-  const windows = glow('#ffb347', 1.9), trim = std('#f2e6d2', 0.8), wood = std('#4b2c20', 0.85), ice = new THREE.MeshPhysicalMaterial({ color: '#dcebff', roughness: 0.12, transparent: true, opacity: 0.75 });
+  const windows = glow('#ffb347', 1.9), trim = std('#f2e6d2', 0.8), ice = new THREE.MeshPhysicalMaterial({ color: '#dcebff', roughness: 0.12, transparent: true, opacity: 0.75 });
   const eave = ['#ff5a4a', '#ffd04a', '#5fe08f', '#5fb4ff'].map((c) => glow(c, 3));
   ticks.push((t, f) => { eave.forEach((m, i) => { m.emissiveIntensity = (2 + Math.sin(t * 2.2 + i * 1.57) * 1.4) * (1 - f * Math.random()); }); windows.emissiveIntensity = 1.9 + Math.sin(t * 3) * 0.12 - f * Math.random() * 1.5; });
   const smoke: { m: THREE.Sprite; k: number; x: number; y: number; z: number }[] = [];

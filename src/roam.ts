@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { AnimName, WalkTo } from '../shared/types.ts';
+import { FRIENDS, type AnimName, type WalkTo } from '../shared/types.ts';
+import { pick } from './fluff.ts';
 import type { Friends } from './friends.ts';
 import type { Santa } from './santa.ts';
 
@@ -10,7 +11,6 @@ const HABITS: AnimName[] = ['stretch', 'yawn', 'belly_pat', 'look_around', 'warm
 const SHOWING_OFF: AnimName[] = ['twist', 'disco', 'floss', 'hula', 'moonwalk', 'flex', 'robot', 'swim', 'square_dance'];
 /** Now and then something slips out, quietly. */
 const OOPS: AnimName[] = ['fart', 'burp', 'hiccups', 'scratch_bum', 'scratch_bum', 'belly_jiggle', 'snore', 'eat_cookie', 'sneeze'];
-const any = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
 export function createRoam(on: Stagecraft) {
   let wait = 5, last: AnimName | null = null, lastTrip = 0, clock = 0, awayUntil = 0, sent = false, travelling = false, side = 1, nextHo = 150 + Math.random() * 120, nextTrip = 240 + Math.random() * 120;
@@ -21,8 +21,8 @@ export function createRoam(on: Stagecraft) {
     return at(0, 0);
   }
   const tree = () => { const p = on.props().filter((q) => q.x < -1.5 && q.z < 0)[0]; return p ? at(p.x + 1.95, p.z + 0.6) : at(-1, 0); };
-  function habit() { let h = any(HABITS); if (h === last) h = any(HABITS); last = h; on.santa().play(h); }
-  function oops() { let h = any(OOPS); if (h === last) h = any(OOPS); last = h; on.santa().play(h, false, 0.25); }
+  function habit() { let h = pick(HABITS); if (h === last) h = pick(HABITS); last = h; on.santa().play(h); }
+  function oops() { let h = pick(OOPS); if (h === last) h = pick(OOPS); last = h; on.santa().play(h, false, 0.25); }
   function leave() { side = Math.random() < 0.7 ? 1 : -1; lastTrip = clock; awayUntil = clock + 9 + Math.random() * 5; on.santa().walk(at(side * 7.4 * on.wide(), -1.9)); }
 
   function whim() {
@@ -33,10 +33,10 @@ export function createRoam(on: Stagecraft) {
     if (r < 0.68) { s.walk(somewhere(), false, () => { if (Math.random() < 0.6) habit(); }); return; }
     if (r < 0.76) { s.walk(tree(), false, () => { s.look(-0.8, 0.7, 3); s.play('belly_pat'); }); return; }
     if (r < 0.87) {
-      const pal = any(['pip', 'juniper', 'comet'] as const), p = f.where(pal); if (!p) { habit(); return; }
-      s.walk(at(p.x + (p.x > s.group.position.x ? -1.75 : 1.75), p.z + 0.1), false, () => { const q = f.where(pal); if (q) s.face(q); s.play(any(['wave', 'clap', 'laugh_quietly'] as const)); f.greet(pal, s.group.position); }); return;
+      const pal = pick(FRIENDS), p = f.where(pal); if (!p) { habit(); return; }
+      s.walk(at(p.x + (p.x > s.group.position.x ? -1.75 : 1.75), p.z + 0.1), false, () => { const q = f.where(pal); if (q) s.face(q); s.play(pick(['wave', 'clap', 'laugh_quietly'] as const)); f.greet(pal, s.group.position); }); return;
     }
-    if (r < 0.94) { s.play(any(SHOWING_OFF)); f.join(); return; }
+    if (r < 0.94) { s.play(pick(SHOWING_OFF)); f.join(); return; }
     if (clock - lastTrip > 75 && clock < nextTrip - 40) leave(); else habit();
   }
   return {
@@ -58,7 +58,7 @@ export function createRoam(on: Stagecraft) {
       if (travelling && !s.walking) { travelling = false; if (awayUntil) { awayUntil = clock + 3.5; on.travel(); } }
       if (awayUntil && clock > awayUntil && !s.walking) { awayUntil = 0; // back again, sometimes from the other side
         if (Math.random() < 0.5) s.group.position.x *= -1;
-        s.walk(Math.random() < 0.5 ? at(0, 0) : somewhere(), false, () => s.play(any(['wave', 'tada', 'check_list'] as const))); wait = 4; return; }
+        s.walk(Math.random() < 0.5 ? at(0, 0) : somewhere(), false, () => s.play(pick(['wave', 'tada', 'check_list'] as const))); wait = 4; return; }
       // a ho ho ho every 4 to 8 minutes
       if (free && clock > nextHo && Math.abs(s.group.position.x) < 5 && !s.busy) { nextHo = clock + 240 + Math.random() * 240; s.play('laugh'); on.hoho(); wait = 4; return; }
       if (!free || s.busy || awayUntil) return;

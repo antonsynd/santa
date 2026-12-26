@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { rng } from '../fluff.ts';
-import { add, bake, bow, candyCane, clock, fuse, garland, glow, ground, halo, lights, paint, pine, puffs, scatter, sparkle, std, wreath, type Backdrop, type Part } from './kit.ts';
+import { add, bake, bow, candyCane, clock, forest, fuse, garland, glow, halo, lights, paint, puffs, scatter, snowfield, std, wreath, type Backdrop, type Part } from './kit.ts';
 
 type P3 = [number, number, number];
 const HALF = Math.PI / 2;
@@ -12,8 +12,7 @@ const rod = (top: number, h: number, bottom = top) => new THREE.CylinderGeometry
 /** Santa's home at the North Pole. The gate stands right of the middle, where Santa never hides it. */
 export function create(): Backdrop {
   const group = new THREE.Group(), r = rng(24), ticks: ((t: number, f: number) => void)[] = [], moving: THREE.Object3D[] = [];
-  const land = ground('#c3d2ec', 0.4); (land.material as THREE.Material).dispose();
-  const snow = sparkle(new THREE.MeshPhysicalMaterial({ color: '#c8d6f0', roughness: 0.85, sheen: 0.7, sheenColor: new THREE.Color('#a9c8ff'), sheenRoughness: 0.5 })); land.material = snow; group.add(land);
+  const land = snowfield(0.4), snow = land.material; group.add(land);
   const cap = std('#dbe6fa', 0.9), gold = std('#e2a93c', 0.28, { metalness: 0.85 }), wood = std('#5b3018', 0.8), trim = std('#f3f6ff', 0.6);
   const bricks = (rx: number, ry: number) => paint(256, 256, (c) => { const q = rng(9); c.fillStyle = '#8fa6d0'; c.fillRect(0, 0, 256, 256); for (let y = 0; y < 8; y++) for (let x = -1; x < 5; x++) { c.fillStyle = ['#b9caea', '#aebfe3', '#c6d5f1', '#b2c6ea'][Math.floor(q() * 4)]; c.beginPath(); c.roundRect(x * 64 + (y % 2) * 32 + 2, y * 32 + 2, 60, 28, 6); c.fill(); } }, [rx, ry]);
   const stone = (rx: number, ry: number) => std('#ffffff', 0.7, { map: bricks(rx, ry) });
@@ -98,7 +97,7 @@ export function create(): Backdrop {
   ticks.push((t) => { ice.emissiveIntensity = 0.5 + Math.sin(t * 0.9) * 0.18; });
   const firs: { p: P3; s: number; r: number }[] = []; for (let i = 0; i < 70; i++) { const s = i % 2 ? 1 : -1, d = r(); firs.push({ p: [s * (12 + d * 24), -0.2, -11 - r() * 26], s: 0.8 + r() * 1.1, r: r() * 6 }); }
   firs.push({ p: [-9.2, -0.1, -5.2], s: 1.1, r: 1 }, { p: [9.3, -0.1, -5.8], s: 1.2, r: 2 }, { p: [-3.3, -0.1, -11.5], s: 0.7, r: 3 }, { p: [10.4, -0.1, -14.4], s: 1, r: 1 });
-  group.add(scatter(pine(false), std('#2a6a5a', 0.95), firs), scatter(pine(true), cap, firs));
+  group.add(...forest(firs, '#2a6a5a', cap));
   const peaks: { p: P3; s: P3; r: number; c: string }[] = []; for (let i = 0; i < 20; i++) peaks.push({ p: [(i - 9.5) * 9 + r() * 5, -1, -62 - r() * 24], s: [8 + r() * 6, 11 + r() * 13, 8], r: r() * 6, c: ['#86a4dc', '#9db8ea', '#7593cf'][i % 3] });
   group.add(scatter(new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0), std('#ffffff', 0.9, { flatShading: true }), peaks));
   const drifts: { p: P3; s: P3; r: number }[] = []; for (const [x, z, w, h] of [[-6.4, -2.2, 2.2, 0.5], [6.6, -2.6, 2.4, 0.55], [-8, -12, 4, 0.8], [0.4, -13.5, 3, 0.5], [9.4, -15.5, 4, 0.9], [-4, -21.4, 5, 0.8], [12.5, -21, 4, 0.8], [-5.6, 1.6, 1.6, 0.36], [5.6, 1.4, 1.8, 0.4]]) drifts.push({ p: [x, -0.08, z], s: [w, h, w * 0.6], r: r() * 0.8 - 0.4 });

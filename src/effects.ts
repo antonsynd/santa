@@ -137,4 +137,3 @@ export function createEffects(stage: Stage, santa: () => Santa, audioLevel: () =
     dispose() { for (const r of live.values()) drop(r); live.clear(); holder.removeFromParent(); },
   };
 }
-export type Effects = ReturnType<typeof createEffects>;

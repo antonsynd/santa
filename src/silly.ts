@@ -1,3 +1,5 @@
+import { pick } from './fluff.ts';
+
 /** Rude and silly noises, all made in code. Every sound takes a loudness, 1 being normal. */
 export type Fart = 'classic' | 'squeaky' | 'rumbler' | 'stutter' | 'long';
 const FARTS: Record<Fart, { len: number; from: number; to: number; tone: number; rough: number; gap: number }> = {
@@ -42,7 +44,6 @@ export function createSilly(audio: () => AudioContext, out: () => AudioNode, rea
   }
   /** Filtered noise. `shape` is its loudness from 0 to 1 over its length. */
   const hiss = (len: number, vol: number, cut: number, shape: (u: number) => number, at = 0, low = 0) => play(len, vol, (d, rate) => { let a = 0, b = 0; const k = 1 - Math.exp(-6.283 * cut / rate), q = 1 - Math.exp(-6.283 * low / rate); for (let i = 0; i < d.length; i++) { a += (Math.random() * 2 - 1 - a) * k; b += (a - b) * q; d[i] = (low ? a - b : a) * shape(i / d.length); } }, at);
-  const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
   return {
     fart(k = 1, kind: Fart = pick(['classic', 'classic', 'squeaky', 'rumbler', 'stutter', 'long'] as const)) { const f = FARTS[kind], s = 0.9 + Math.random() * 0.25; play(f.len * (0.9 + Math.random() * 0.25), 0.62 * k, (d, r) => flap(d, r, { ...f, from: f.from * s, to: f.to * s })); return f.len; },
@@ -75,4 +76,3 @@ export function createSilly(audio: () => AudioContext, out: () => AudioNode, rea
     hush() { for (const s of playing) { try { s.stop(); } catch { /* already over */ } } playing = []; },
   };
 }
-export type Silly = ReturnType<typeof createSilly>;

@@ -70,13 +70,13 @@ export const OPENING: World = {
 export type JobState = 'queued' | 'working' | 'live' | 'failed';
 export interface Job { id: number; request: string; state: JobState; note?: string }
 export interface ChatLine { id: number; role: 'guest' | 'santa' | 'note'; text: string; who?: Guest }
-export type Body = 'think' | 'cast' | 'hammer' | 'look' | 'idle';
+export type Body = 'cast' | 'hammer' | 'look';
 
 export type ToPage =
   | { t: 'world'; world: World; sources: Record<string, string> }
   | { t: 'transcript'; committed: string; tentative: string; final: boolean }
-  | { t: 'say'; turn: number; text: string; audio: string | null; who?: Guest; loud?: number }
-  | { t: 'turn'; turn: number; state: 'start' | 'end' }
+  | { t: 'say'; text: string; audio: string | null; who?: Guest; loud?: number }
+  | { t: 'turn'; state: 'start' | 'end' }
   | { t: 'chat'; lines: ChatLine[] }
   | { t: 'jobs'; jobs: Job[] }
   | { t: 'anim'; name: AnimName }

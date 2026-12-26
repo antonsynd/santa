@@ -60,19 +60,23 @@ export class WorldStore {
     this.save();
     return true;
   }
-  /** Santa strolled somewhere else by himself. Not a guest's change, so undo neither sees it nor takes them back. */
+  /** A change no guest made. It goes into the past too, as far back as `held` is true, so undo neither sees it nor takes it back. */
+  private slip(held: (w: World) => boolean, fn: (w: World) => void) {
+    fn(this.now);
+    for (let i = this.past.length - 1; i >= 0 && held(this.past[i].world); i--) fn(this.past[i].world);
+    this.save();
+  }
+  /** Santa strolled somewhere else by himself. */
   wander(to: SceneName) {
     const from = this.now.scene; if (from === to) return;
-    const go = (w: World) => {
+    this.slip((w) => w.scene === from, (w) => {
       // back to the mood from before his stroll, unless a guest changed it on the way
       const m = w.strolled && same(w.mood, moodFor(w.scene, w.strolled.mood)) ? w.strolled.mood : w.mood;
       w.scene = to; w.strolled = { mood: m }; w.mood = moodFor(to, m);
-    };
-    go(this.now); for (let i = this.past.length - 1; i >= 0 && this.past[i].world.scene === from; i--) go(this.past[i].world);
-    this.save();
+    });
   }
-  /** Mrs. Claus came or went by herself. Like a stroll, undo doesn't touch it. */
-  dropBy(here: boolean) { const was = this.now.missus, is = here ? 'dropped_in' as const : null; for (let i = this.past.length - 1; i >= 0 && this.past[i].world.missus === was; i--) this.past[i].world.missus = is; this.now.missus = is; this.save(); }
+  /** Mrs. Claus came or went by herself. */
+  dropBy(here: boolean) { const was = this.now.missus, is = here ? 'dropped_in' as const : null; this.slip((w) => w.missus === was, (w) => { w.missus = is; }); }
   undo() { const p = this.past.pop(); if (!p) return false; this.now = p.world;
     for (const e of this.now.effects) { const was = this.originals.get(`${e.name}@${e.version}`); if (was !== undefined && was !== this.source(e.name)) writeFileSync(`${EFFECTS}${e.name}.js`, was); }
     this.now.effects = this.now.effects.filter((e) => this.load(e.name)); this.save(); return true;
@@ -88,7 +92,7 @@ export class WorldStore {
   }
   dropEffect(group: string, name: string) { return this.change(group, (w) => { w.effects = w.effects.filter((e) => e.name !== name); }); }
   /** A crashed effect goes for good: undo must not bring it back. */
-  crash(name: string) { const out = (w: World) => { w.effects = w.effects.filter((e) => e.name !== name); }; out(this.now); this.past.forEach((p) => out(p.world)); this.save(); }
+  crash(name: string) { this.slip(() => true, (w) => { w.effects = w.effects.filter((e) => e.name !== name); }); }
 
   source(name: string) { const f = `${EFFECTS}${name}.js`; return /^[a-z0-9_]+$/.test(name) && existsSync(f) ? readFileSync(f, 'utf8') : null; }
   saved() { return readdirSync(EFFECTS).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)); }

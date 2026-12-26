@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Small seeded generator so Santa's beard looks the same after every hot reload. */
 export function rng(seed = 7) {
@@ -9,6 +10,14 @@ export function rng(seed = 7) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+export const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
+/** Eases an angle toward another, the short way round. */
+export function turnToward(from: number, to: number, dt: number, k: number) {
+  let d = (to - from) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2;
+  return from + d * (1 - Math.exp(-dt * k));
 }
 
 export const furMaterial = () =>
@@ -26,20 +35,14 @@ export function taper(curve: THREE.Curve<THREE.Vector3>, radius: (u: number) => 
   g.computeVertexNormals();
   // close both ends with a dome
   const parts = [g.toNonIndexed(), ...[0, 1].map((u) => { const s = new THREE.SphereGeometry(radius(u), around, 10); const at = curve.getPointAt(u); s.translate(at.x, at.y, at.z); return s.toNonIndexed(); })];
-  const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'uv'] as const) {
-    const size = name === 'uv' ? 2 : 3, all = new Float32Array(parts.reduce((n, x) => n + x.attributes[name].array.length, 0));
-    let o = 0; for (const x of parts) { all.set(x.attributes[name].array, o); o += x.attributes[name].array.length; }
-    out.setAttribute(name, new THREE.BufferAttribute(all, size));
-  }
-  return out;
+  return mergeGeometries(parts)!;
 }
 
 export interface Puff { at: THREE.Vector3; r: number; flat?: number }
 
 /** Overlapping soft balls that read as one fluffy shape. */
-export function puffs3d(list: Puff[], material: THREE.Material) {
-  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 24, 18), material, list.length), m = new THREE.Matrix4();
+export function puffs3d(list: Puff[], material: THREE.Material, around = 24, down = 18) {
+  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, around, down), material, list.length), m = new THREE.Matrix4();
   list.forEach((p, i) => { m.makeScale(p.r, p.r * (p.flat ?? 1), p.r).setPosition(p.at); mesh.setMatrixAt(i, m); });
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
@@ -59,7 +62,7 @@ export function trim(path: THREE.Vector3[], radius: number, material: THREE.Mate
     const th = (k / 5) * Math.PI * 2 + i * 0.7;
     list.push({ at: p.addScaledVector(a, Math.cos(th) * radius * 0.52).addScaledVector(b, Math.sin(th) * radius * 0.52), r: radius * (0.52 + r() * 0.12) });
   }
-  group.add(puffs3d(list, material));
+  group.add(puffs3d(list, material, 12, 10)); // small and many: finer ones cost a third of the whole frame
   return group;
 }
 
@@ -72,7 +75,7 @@ export function ring(rx: number, rz: number, y: number, n = 24) {
 
 export function disposeTree(o: THREE.Object3D) {
   o.traverse((c) => {
-    const m = c as THREE.Mesh;
+    const m = c as THREE.Mesh; if (c instanceof THREE.InstancedMesh) c.dispose();
     m.geometry?.dispose?.();
     const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
     for (const mat of mats) {

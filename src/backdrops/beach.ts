@@ -85,9 +85,15 @@ export function create(): Backdrop {
     group, look: { fogNear: 40, fogFar: 200 },
     update(_dt, t, flicker) {
       s.update(t, flicker);
-      const p = seaGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < p.count; i++) { const x = base[i * 3], z = base[i * 3 + 2]; p.setY(i, Math.sin(x * 0.35 + t * 1.1) * 0.1 + Math.sin(z * 0.5 + t * 1.5) * 0.13 + Math.sin((x + z) * 0.9 + t * 2) * 0.04); }
-      p.needsUpdate = true; seaGeo.computeVertexNormals();
+      const p = seaGeo.attributes.position, n = seaGeo.attributes.normal;
+      for (let i = 0; i < p.count; i++) {
+        const x = base[i * 3], z = base[i * 3 + 2], a = x * 0.35 + t * 1.1, b = z * 0.5 + t * 1.5, c = (x + z) * 0.9 + t * 2;
+        p.array[i * 3 + 1] = Math.sin(a) * 0.1 + Math.sin(b) * 0.13 + Math.sin(c) * 0.04;
+        // the slope of those same waves, which is much cheaper than working it out from the triangles
+        const both = Math.cos(c) * 0.036, dx = Math.cos(a) * 0.035 + both, dz = Math.cos(b) * 0.065 + both, len = Math.sqrt(dx * dx + dz * dz + 1);
+        n.array[i * 3] = -dx / len; n.array[i * 3 + 1] = 1 / len; n.array[i * 3 + 2] = -dz / len;
+      }
+      p.needsUpdate = n.needsUpdate = true;
       wash.uniforms.t.value = t; glints.forEach((g, i) => { g.material.opacity = Math.max(0, Math.sin(t * (1.2 + (i % 7) * 0.3) + i * 2.3)) ** 3 * 0.8; }); wrapped.forEach((w) => w(t));
      
       palms.forEach((c, i) => { c.rotation.z = Math.sin(t * 0.9 + i) * 0.045; c.rotation.x = Math.sin(t * 0.7 + i * 2) * 0.03; });
