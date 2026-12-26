@@ -1,0 +1,32 @@
+{
+  "name": "talking-santa",
+  "version": "1.0.0",
+  "description": "A 3D Santa who listens, talks back and rebuilds his world live",
+  "scripts": {
+    "party": "node scripts/party.ts",
+    "fresh": "node scripts/party.ts --fresh",
+    "check": "tsc --noEmit && node scripts/checks.ts",
+    "shots": "node scripts/shots.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/nunito": "^6.0.0",
+    "@fontsource/mountains-of-christmas": "^6.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "acorn": "^8.19.2",
+    "acorn-walk": "^8.3.5",
+    "three": "^0.188.0",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "concurrently": "^10.1.0",
+    "puppeteer-core": "^26.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "private": true
+}

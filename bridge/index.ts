@@ -1,0 +1,244 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { watch, writeFileSync } from 'node:fs';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { Body, ChatLine, Job, ToBridge, ToPage } from '../shared/types.ts';
+import { Brain } from './brain.ts';
+import { check } from './check.ts';
+import { ELF_MODEL, HOST_MODEL, MODELS_READY, PAGE_ORIGINS, PORT, ROOT } from './config.ts';
+import { Sentences } from './sentences.ts';
+import { Listener, speak, Standby, warmUp } from './speech.ts';
+import { elfTools, hostTools, type Crew } from './tools.ts';
+import { WorldStore } from './world.ts';
+
+const log = (...a: unknown[]) => console.log(new Date().toLocaleTimeString('en-US', { hour12: false }), ...a);
+
+// ---- the page ----
+let page: WebSocket | null = null;
+const send = (m: ToPage) => { if (page?.readyState === 1) page.send(JSON.stringify(m)); };
+const up = { speech: false, host: false, elf: false };
+const status = () => send({ t: 'status', ...up });
+const world = new WorldStore(() => send(world.message()));
+
+// ---- conversation log ----
+const chat: ChatLine[] = [];
+let lineId = 0;
+function addLine(role: ChatLine['role'], text: string) { const l = { id: ++lineId, role, text }; chat.push(l); if (chat.length > 40) chat.shift(); send({ t: 'chat', lines: chat }); return l; }
+
+// ---- Santa's turn: text streams in, sentences go out as sound ----
+let turn = 0, epoch = 0, hostWorking = false, pageQuiet = true, listener: Listener | null = null, standby: Standby | null = null;
+let voice: Promise<void> = Promise.resolve(), spoken: ChatLine | null = null, askedAt = 0, firstSound = false;
+const notes: string[] = [];
+
+const sentences = new Sentences((text) => {
+  const mine = epoch;
+  if (spoken) { spoken.text += (/[\u3400-\u9fff。！？]$/.test(spoken.text) ? '' : ' ') + text; send({ t: 'chat', lines: chat }); } else spoken = addLine('santa', text);
+  const sound = up.speech ? speak(text).catch((e) => { console.error('[voice]', e.message); return null; }) : Promise.resolve(null);
+  voice = voice.then(async () => {
+    const audio = await sound;
+    if (mine !== epoch) return;
+    if (!firstSound) { firstSound = true; log(`Santa spoke ${((Date.now() - askedAt) / 1000).toFixed(1)}s after the question`); }
+    pageQuiet = false;
+    send({ t: 'say', turn, text, audio });
+  });
+});
+
+const host = new Brain('host', HOST_MODEL, 'low', {
+  text(t) { if (hostWorking) sentences.push(t); },
+  textEnd() { if (hostWorking) sentences.flush(); },
+  tool(name) { if (hostWorking) { log('host uses', name); body(name === 'get_world' ? 'think' : 'cast'); } },
+  result(r) {
+    if (!hostWorking) return;
+    sentences.flush(); hostWorking = false;
+    if (!r.ok) { console.error('[host]', r.text); if (!spoken) sentences.push('Oh dear, my mind wandered off to the reindeer. Say that again? '); }
+    const mine = epoch, t = turn;
+    void voice.then(() => { if (mine === epoch) { send({ t: 'turn', turn: t, state: 'end' }); soon(); } });
+  },
+  up(v) { up.host = v; status(); },
+});
+
+function ask(text: string, fromGuest: boolean) {
+  if (host.busy) interrupt();
+  turn++; hostWorking = true; spoken = null; askedAt = Date.now(); firstSound = false;
+  if (fromGuest) addLine('guest', text);
+  const extra = notes.splice(0).map((n) => `[Stage note] ${n}`);
+  send({ t: 'turn', turn, state: 'start' });
+  host.send([...extra, text].join('\n\n'));
+}
+function interrupt() {
+  epoch++; pageQuiet = true; hostWorking = false;
+  sentences.clear(); host.interrupt();
+}
+/** Stage news waits for a gap in the conversation, then Santa brings it up himself. */
+let gap: NodeJS.Timeout | null = null;
+function soon() {
+  if (gap) clearTimeout(gap);
+  gap = setTimeout(() => {
+    if (!notes.length || hostWorking || !pageQuiet || listener || !up.host) return;
+    ask(`[Stage note] ${notes.splice(0).join('\n[Stage note] ')}`, false);
+  }, 900);
+}
+function note(text: string) { notes.push(text); soon(); }
+
+let lastBody = 0, hooksSeen = 0;
+function body(what: Body) { const now = Date.now(); if (what !== 'think' && now - lastBody < 250) return; lastBody = now; send({ t: 'body', what }); }
+
+// ---- the elves: one job at a time ----
+const jobs: Job[] = [];
+let jobId = 0, job: Job | null = null, tries = 0, elfTimer: NodeJS.Timeout | null = null, elfSaid = '', hammer: NodeJS.Timeout | null = null;
+const showJobs = () => send({ t: 'jobs', jobs: jobs.slice(-4) });
+function queueJob(request: string) { const j: Job = { id: ++jobId, request, state: 'queued' }; jobs.push(j); log(`job ${j.id}:`, request); showJobs(); setImmediate(nextJob); return j; }
+function nextJob() {
+  if (job) return;
+  job = jobs.find((j) => j.state === 'queued') ?? null;
+  if (!job) return;
+  job.state = 'working'; tries = 0; elfSaid = ''; showJobs();
+  hammer = setInterval(() => { if (!listener && pageQuiet) body('hammer'); }, 5200); body('hammer');
+  elfTimer = setTimeout(() => { log(`job ${job?.id} took too long`); elf.interrupt(true); }, 240_000);
+  elf.send(`Job ${job.id}: ${job.request}\n\nOn stage now: ${world.describe()}`);
+}
+function endJob(state: 'live' | 'failed', why = '') {
+  if (!job) return;
+  const j = job; job = null;
+  if (elfTimer) clearTimeout(elfTimer); if (hammer) clearInterval(hammer);
+  j.state = state; j.note = why; showJobs(); log(`job ${j.id} ${state}`, why);
+  note(state === 'live' ? `Job ${j.id} is now on stage: ${j.request}` : `Job ${j.id} broke and is not on stage: ${j.request}`);
+  setTimeout(() => { const i = jobs.indexOf(j); if (i >= 0) jobs.splice(i, 1); showJobs(); }, 14_000);
+  nextJob();
+}
+const elf = new Brain('elf', ELF_MODEL, 'medium', {
+  text(t) { elfSaid = (elfSaid + t).slice(-600); }, textEnd() {}, tool(name) { log('elf uses', name); elfSaid = ''; },
+  result(r) { if (job) { if (job.note === 'live') endJob('live'); else endJob('failed', r.ok ? elfSaid.trim() : r.text); } },
+  up(v) { up.elf = v; status(); },
+});
+
+let rehearsal = 0;
+const waiting = new Map<number, (r: { ok: boolean; error?: string }) => void>();
+async function publish(name: string, source: string) {
+  const mine = job;
+  if (tries >= 2) return { ok: false, message: 'Two versions failed already. Stop here and say why in one line.' };
+  const c = check(source);
+  let error = c.ok ? '' : c.error;
+  if (c.ok) {
+    if (!page) return { ok: false, message: 'No screen is connected. Stop here.' };
+    const id = ++rehearsal;
+    const r = await new Promise<{ ok: boolean; error?: string }>((done) => {
+      const timer = setTimeout(() => { waiting.delete(id); done({ ok: false, error: 'The rehearsal did not finish in 12 seconds.' }); }, 12_000);
+      waiting.set(id, (x) => { clearTimeout(timer); waiting.delete(id); done(x); });
+      send({ t: 'tryEffect', id, name, source: c.code });
+    });
+    if (job !== mine) return { ok: false, message: 'This job has already ended. Stop here.' };
+    if (r.ok) {
+      world.putEffect(`job:${job?.id ?? id}`, name, source);
+      if (job) job.note = 'live';
+      return { ok: true, message: `${name} is live on stage.` };
+    }
+    error = r.error ?? 'It failed in rehearsal.';
+  }
+  tries++; log(`effect ${name} refused:`, error);
+  return { ok: false, message: `${error}\n${tries < 2 ? 'Fix it and publish once more.' : 'That was the last try. Stop and say why in one line.'}` };
+}
+
+// ---- tools and hooks over HTTP ----
+const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }) });
+const hostCrew = crew(() => `turn:${turn}`), elfCrew = crew(() => `job:${job?.id ?? 0}`);
+
+async function readBody(req: IncomingMessage) { const b: Buffer[] = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2e6) throw new Error('too big'); b.push(c); } return Buffer.concat(b).toString(); }
+
+const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
+  // Browsers always send an Origin on these requests; the Claude processes never do. No web page gets to call the tools.
+  if (req.headers.origin || req.headers.host !== `127.0.0.1:${PORT}`) { res.writeHead(403).end(); return; }
+  try {
+    if (url.pathname === '/health') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ ...up, page: !!page, hostWorking, hooksSeen, jobs, world: world.now })); return; }
+    if (req.method !== 'POST') { res.writeHead(405).end(); return; }
+    if (url.pathname === '/hook') {
+      const e = JSON.parse(await readBody(req)) as { hook_event_name?: string };
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+      hooksSeen++;
+      const isHost = url.searchParams.get('who') === 'host';
+      if (e.hook_event_name === 'UserPromptSubmit' && isHost) body('think');
+      if (e.hook_event_name === 'PreToolUse') body(isHost ? 'cast' : 'hammer');
+      if (e.hook_event_name === 'PostToolUse' && isHost) body('look');
+      if (e.hook_event_name === 'Stop' && isHost) body('idle');
+      return;
+    }
+    if (url.pathname === '/mcp/host' || url.pathname === '/mcp/elf') {
+      const parsed = JSON.parse(await readBody(req));
+      const mcp = url.pathname === '/mcp/host' ? hostTools(hostCrew) : elfTools(elfCrew);
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      res.on('close', () => { void transport.close(); void mcp.close(); });
+      await mcp.connect(transport as Parameters<typeof mcp.connect>[0]);
+      await transport.handleRequest(req, res, parsed);
+      return;
+    }
+    res.writeHead(404).end();
+  } catch (e) { console.error('[http]', (e as Error).message); if (!res.headersSent) res.writeHead(400).end(); }
+});
+
+// ---- the page's socket ----
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+server.on('upgrade', (req, socket, head) => {
+  if (req.url !== '/page' || !PAGE_ORIGINS.has(req.headers.origin ?? '')) { socket.destroy(); return; }
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
+});
+wss.on('connection', (ws: WebSocket) => {
+  if (page && page !== ws) { page.send(JSON.stringify({ t: 'benched' } satisfies ToPage)); page.close(); }
+  page = ws; pageQuiet = true;
+  status(); send(world.message()); send({ t: 'chat', lines: chat }); showJobs(); soon();
+  ws.on('close', () => { if (page === ws) { page = null; listener?.cancel(); listener = null; standby?.stop(); standby = null; } });
+  ws.on('message', (data, binary) => {
+    if (page !== ws) return;
+    if (binary) { if (listener) listener.push(data as Buffer); else standby?.push(data as Buffer); return; }
+    const m = JSON.parse(String(data)) as ToBridge;
+    switch (m.t) {
+      case 'mic': void mic(m.on, m.cancel); break;
+      case 'standby': standby?.stop(); standby = m.on && up.speech ? new Standby(wake) : null; break;
+      case 'text': interrupt(); ask(m.text.slice(0, 400), true); break;
+      case 'interrupt': interrupt(); break;
+      case 'quiet': pageQuiet = true; soon(); break;
+      case 'undo': world.undo(); break;
+      case 'reset': world.reset(`key:${Date.now()}`); break;
+      case 'effectResult': waiting.get(m.id)?.(m); break;
+      case 'effectCrashed': if (world.now.effects.some((e) => e.name === m.name)) { log(`effect ${m.name} crashed:`, m.error); world.crash(m.name); note(`The effect ${m.name} fell apart and was taken off stage.`); } break;
+    }
+  });
+});
+
+const listen = (heard?: Buffer) => new Listener((committed, tentative) => send({ t: 'transcript', committed, tentative, final: false }), heard);
+/** Someone said "Hey Santa": carry on with the audio so far, so nothing they said gets lost. */
+function wake(audio: Buffer) { standby = null; if (listener) return; log('wake word'); interrupt(); send({ t: 'wake' }); listener = listen(audio); }
+
+async function mic(on: boolean, cancel = false) {
+  standby?.stop(); standby = null;
+  if (on) { interrupt(); listener?.cancel(); listener = listen(); return; }
+  if (cancel) { listener?.cancel(); listener = null; soon(); return; }
+  const mine = listener;
+  if (!mine) return;
+  const at = Date.now();
+  mine.end();
+  let text = '';
+  try { text = await mine.done; } catch (e) { console.error('[ears]', (e as Error).message); }
+  if (listener !== mine) return; // someone is already talking again
+  listener = null;
+  send({ t: 'transcript', committed: text, tentative: '', final: true });
+  log(`heard in ${Date.now() - at}ms: ${text || '(nothing)'}`);
+  if (text) ask(text, true); else soon();
+}
+
+// ---- start and stop ----
+server.on('error', (e) => { console.error((e as NodeJS.ErrnoException).code === 'EADDRINUSE' ? `Port ${PORT} is taken. Is another Santa already running?` : e); process.exit(1); });
+server.listen(PORT, '127.0.0.1', () => {
+  log(`bridge on 127.0.0.1:${PORT}`);
+  host.start(); elf.start();
+  void warmUp().then(() => { up.speech = true; status(); writeFileSync(MODELS_READY, ''); log('speech is warm'); });
+});
+const edited = new Map<string, NodeJS.Timeout>();
+watch(`${ROOT}prompts`, (_e, f) => {
+  const brain = f === 'santa.md' ? host : f === 'elf.md' ? elf : null;
+  if (!f || !brain) return;
+  clearTimeout(edited.get(f));
+  edited.set(f, setTimeout(() => { log(`${f} changed`); brain.restart(); }, 300));
+});
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(s, () => { host.stop(); elf.stop(); process.exit(0); });
+process.on('unhandledRejection', (e) => console.error('[bridge]', e));
