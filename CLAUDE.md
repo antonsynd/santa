@@ -8,7 +8,7 @@ Talking Santa: a three.js Santa in Chrome who listens, answers in English or Man
 
 ```sh
 npm run party                # speech server, bridge and page; opens Chrome. Add `-- --no-open` to skip that
-npm run fresh                # the same, after deleting .state/ (conversations and world; effects/ stays)
+npm run fresh                # the same, after deleting .state/ (the world and which conversations to resume; effects/ stays)
 npm run check                # tsc, then scripts/checks.ts
 node scripts/checks.ts       # only the behaviour checks: effect filter, stop phrases, voice splitting, sentence cutting
 ```
@@ -40,13 +40,13 @@ node scripts/talk.ts <outdir> "Santa, fart!" clip.wav         # typed text, or a
 
 **A guest's turn.** The page streams mic audio over its WebSocket. `Standby` in `bridge/speech.ts` listens for the wake word (`shared/wake.ts`), then `Listener` transcribes repeatedly and commits words once two passes agree. The text goes to the host Claude. Its streamed reply is cut into sentences (`bridge/sentences.ts`), each is voiced, and the page plays them in order. An interruption raises `epoch` in `bridge/index.ts`, and anything asynchronous that finds an old epoch must drop its result.
 
-**Two Claudes** (`bridge/brain.ts`) are long-lived `claude -p` processes speaking stream-json, resumed from session files in `.state/`. *host* (`prompts/santa.md`) talks to guests; *elf* (`prompts/elf.md`) writes effects one job at a time, so the chat never waits. Guests talk to them, so they deliberately have no shell, files, user settings or CLAUDE.md, only the MCP tools in `bridge/tools.ts`, which the bridge serves itself. Their hooks post to `/hook` and drive Santa's body language.
+**Two Claudes** (`bridge/brain.ts`) are long-lived `claude -p` processes speaking stream-json, resumed from session files in `.state/`. *host* (`prompts/santa.md`) talks to guests; *elf* (`prompts/elf.md`) writes effects one job at a time, so the chat never waits. Guests talk to them, so they deliberately have no shell, files, user settings or CLAUDE.md, only the MCP tools in `bridge/tools.ts`, which the bridge serves itself. Tool calls from a turn that was cut off are refused in `bridge/index.ts`. Their hooks post to `/hook` and drive Santa's body language.
 
 **The world** (`World` in `shared/types.ts`, `WorldStore` in `bridge/world.ts`) is lasting state: scene, mood, outfit, props, effects, Mrs. Claus. The bridge has the only true copy; the page mirrors it and diffs on arrival. Tools edit it with `world.change(group, fn)`, and one group (one guest request) is one undo step. Momentary things such as animations, gags and walks are messages (`ToPage`, `ToBridge`), not state.
 
 **Who asked matters.** Santa's strolls and Mrs. Claus's visits start on the page (`src/roam.ts`, `src/missus.ts`) as requests that the bridge may refuse. They go through `wander()` and `dropBy()`, not `change()`, so undo ignores them. `strolled` and `missus` record whether it was a guest's choice; what guests chose is not undone by the characters themselves. Unprompted speech is quieter on purpose (`NEWS` and `HO` in `bridge/index.ts`).
 
-**Elf effects** are untrusted code. They pass `bridge/check.ts` (an AST filter that also adds loop guards), then a rehearsal on the page (`src/effects.ts`), then go live and are saved in `effects/`. The CSP in `vite.config.ts` is the real fence, so don't loosen it casually. The stage bounds in `src/effects.ts` are repeated in `prompts/elf.md`.
+**Elf effects** are untrusted code. They pass `bridge/check.ts` (an AST filter that resolves names by scope and adds loop guards and runtime checks on computed property names), then a rehearsal on the page (`src/effects.ts`, with the trimmed three.js from `shared/fence.ts`), then go live and are saved in `effects/`. The CSP in `vite.config.ts` blocks loading and fetching, but not navigation, so nothing that leads to `window` or `document` may get through. `scripts/checks.ts` holds the known escapes; add new ones there. The stage bounds in `src/effects.ts` are repeated in `prompts/elf.md`.
 
 **Page components** are `createX()` factories that return an object with `dispose()`, usually with `update(dt, t)`. `src/main.ts` wires them together and has one `import.meta.hot.accept` line for each; Vite needs that exact text. A component without a line causes a full reload.
 

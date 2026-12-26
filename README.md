@@ -15,7 +15,7 @@ Chrome opens at http://127.0.0.1:5173/. Click anywhere once to turn on the sound
 
 | | |
 |---|---|
-| Wake word | "Hey Santa, …" (or Pip, Juniper, Comet) or "嘿，圣诞老人，……" |
+| Wake word | "Hey Santa, …" (or Pip, Juniper, Comet, Mrs. Claus) or "嘿，圣诞老人，……" |
 | Keyboard | hold **Space**, or tap it and just talk |
 | Controller | hold or tap **✕ ○ □ △** or **R2** |
 | Typing | **/** |
@@ -39,7 +39,7 @@ Pressing the button while Santa talks cuts him off. The wake word pauses while h
 
 White words in the live transcript are settled: two passes in a row agreed on them. Gold words may still change.
 
-"Santa, stop" (or "圣诞老人，停") cuts him off while he talks or thinks, and his friends stop too. The name is needed, so his own voice can't set it off.
+"Santa, stop" (or "圣诞老人，停") cuts him off while he talks or thinks, and his friends stop too. "Santa, stop the music" is a wish like any other. The name is needed, so his own voice can't set it off.
 
 While the wake word is on, the mic stays open and Whisper checks speech on this Mac. Audio never leaves the Mac. Claude gets text, and only after someone calls Santa or presses the button. Anything said before "Hey Santa" is cut.
 
@@ -75,6 +75,8 @@ The picture is capped at 30 frames a second and about 1200p, so the speech model
 
 ## First time
 
+You need a Mac with Apple silicon, Google Chrome, [Node](https://nodejs.org) 24 or newer, [uv](https://docs.astral.sh/uv/), and a recent [Claude Code](https://code.claude.com) that is signed in. Tested with Node 26 and Claude Code 2.1.358. The party uses your Claude plan.
+
 ```sh
 npm install
 uv venv --python 3.12
@@ -91,10 +93,20 @@ The first start downloads about 2 GB of speech models into `.cache/`.
 - `prompts/santa.md` talks to guests. `prompts/elf.md` writes new effects. Edit either one live.
 - `effects/` keeps every effect the elves got working. Edit a file and it reloads on stage; ask Santa to bring one back by name.
 
-Two headless Claudes run side by side, so Santa keeps chatting while the elf writes code. Neither has a shell or file tools. Elf code is filtered (`bridge/check.ts`), rehearsed out of view, and fenced in by a content security policy.
+Two headless Claudes run side by side, so Santa keeps chatting while the elf writes code. Neither has a shell or file tools.
+
+### Is it safe?
+
+Everything listens on this Mac only, and the bridge and the speech server turn other websites away. Guests still make a Claude write code that runs in the page. That code is filtered (`bridge/check.ts`), rehearsed out of view, and kept from loading or fetching anything from elsewhere by a content security policy. This is a careful filter, not a sandbox, so run it for friends and don't put it on the internet.
+
+`npm run fresh` makes Santa forget. The old conversations stay on this Mac with your other Claude Code sessions, in the folders ending in `-state-host` and `-state-elf` in `~/.claude/projects/`.
+
+### Settings
 
 `SANTA_HOST_MODEL` and `SANTA_ELF_MODEL` change the models. `npm run check` runs the type and filter checks.
 
 ## Credits
 
-three.js (MIT), mlx-audio (MIT), Kokoro-82M (Apache 2.0), Whisper (MIT), Nunito (OFL), Mountains of Christmas (Apache 2.0). Santa, the scenes and all sounds are made in code. The carols are in the public domain.
+MIT licensed, see `LICENSE`, except the pose model `public/pose/pose_landmarker_full.task`: that is Google's MediaPipe Pose Landmarker, under Apache 2.0 (`public/pose/LICENSE`).
+
+three.js (MIT), MediaPipe (Apache 2.0), mlx-audio (MIT), Kokoro-82M (Apache 2.0), Whisper (MIT), Nunito (OFL), Mountains of Christmas (Apache 2.0). Santa, the scenes and all sounds are made in code. The carols are in the public domain.

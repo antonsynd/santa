@@ -29,6 +29,11 @@ const STOP_EN = `(?:${STOPS.join('|')})`, STOP_ZH = '(?:停|别说|別說|别讲
 const CUT = new RegExp(`\\b${CALLED}[\\s,.!-]+(?:claus[\\s,.!-]+)?(?:please[\\s,]+|you can[\\s,]+|ok(?:ay)?[\\s,]+)?${STOP_EN}\\b|\\bstop(?: it| talking)?[\\s,.!-]+${CALLED}\\b|(?:${NAME}|${FRIEND})[\\s，,。.!！]*(?:请|請|你|先|快)*${STOP_ZH}`, 'i');
 /** "Santa, stop": the only thing he listens for while he talks. It needs a name, so his own words can't set it off. */
 export const heardStop = (text: string) => CUT.test(text);
+/** Where the stop phrase starts, whether anything else follows ("stop the music"), and whether it is only an echo of a line being played. */
+export function stopCall(text: string, playing: string[]) {
+  const m = CUT.exec(text), said = m ? bare(m[0]).toLowerCase() : '';
+  return m && { start: m.index, only: onlyStop(text.slice(m.index)), echo: playing.some((l) => bare(l).toLowerCase().includes(said)) };
+}
 
 const ONLY = new RegExp(`^(?:please|ok|okay)?(?:(?:${STOPS.map(bare).join('|')})(?:it|talking|now|please|santa)*)+$|^(?:请|請|你|先|快)*(?:${STOP_ZH}(?:下来|下來|一下|止|话|話|了|吧|啦|点|點)*|算了)+$`, 'i');
 const FIRST = new RegExp(`^\\s*(?:${CALLED}\\b|${NAME}|${FRIEND})`, 'i');

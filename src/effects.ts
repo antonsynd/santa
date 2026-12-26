@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HIDDEN } from '../shared/fence.ts';
 import type { World } from '../shared/types.ts';
 import type { Santa } from './santa.ts';
 import type { Stage } from './stage.ts';
@@ -6,6 +7,7 @@ import { disposeTree } from './fluff.ts';
 
 /** Where elf-made effects may live. The bridge's prompts/elf.md quotes these numbers. */
 export const BOUNDS = { min: new THREE.Vector3(-5, 0, -5), max: new THREE.Vector3(5, 5, 1.8) };
+const SAFE = Object.freeze(Object.fromEntries(Object.entries(THREE).filter(([k]) => !HIDDEN.test(k))));
 const LIMITS = { meshes: 500, triangles: 700_000, lights: 3, frameMs: 6 };
 
 interface Running {
@@ -31,7 +33,7 @@ export function createEffects(stage: Stage, santa: () => Santa, audioLevel: () =
     try {
       mod.__guard?.();
       const api = Object.freeze({
-        THREE, root, head, hand,
+        THREE: SAFE, root, head, hand,
         santaPosition: santaAt, // follows him as he walks about
         bounds: { min: BOUNDS.min.clone(), max: BOUNDS.max.clone() },
         audioLevel, random: Math.random,

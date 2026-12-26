@@ -2,11 +2,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { watch, writeFileSync } from 'node:fs';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { onlyStop } from '../shared/wake.ts';
+import { findWake, onlyStop } from '../shared/wake.ts';
 import { HOMES, SCENES, type Body, type ChatLine, type Guest, type Job, type SceneName, type ToBridge, type ToPage } from '../shared/types.ts';
 import { Brain } from './brain.ts';
 import { check } from './check.ts';
-import { ELF_MODEL, HOST_MODEL, MODELS_READY, PAGE_ORIGINS, PORT, ROOT } from './config.ts';
+import { ELF_MODEL, HOST_MODEL, MODELS_READY, PAGE_ORIGINS, PORT, ROOT, SPEECH } from './config.ts';
 import { Sentences } from './sentences.ts';
 import { Listener, speak, Standby, warmUp } from './speech.ts';
 import { elfTools, hostTools, type Crew } from './tools.ts';
@@ -33,6 +33,8 @@ let voice: Promise<void> = Promise.resolve(), reading = new AbortController(), s
 const NEWS = 0.5, VISIT = 0.35, HO = 0.25;
 let asked = false; // a guest started this turn, rather than news from the stage
 const notes: string[] = [];
+let told: string[] = []; // the notes that went out with the last message
+const playing: string[] = []; // lines the page is reading out
 let aside: string | null = null; // worth knowing, but not worth speaking up about
 
 /** Queues one spoken line, for Santa or for one of his friends. */
@@ -46,7 +48,7 @@ function utter(text: string, who?: Guest) {
     const audio = await sound;
     if (mine !== epoch) return;
     if (!firstSound) { firstSound = true; log(`Santa spoke ${((Date.now() - askedAt) / 1000).toFixed(1)}s after the question`); }
-    pageQuiet = false;
+    pageQuiet = false; playing.push(text);
     send({ t: 'say', text, audio, who, loud });
   });
 }
@@ -72,13 +74,14 @@ function ask(text: string, fromGuest: boolean) {
   if (fromGuest) addLine('guest', text);
   if (aside) notes.push(aside); aside = null;
   if (strolled === world.now.scene) notes.push(`While nobody needed you, you wandered off to the ${strolled} by yourself; no guest asked for it. That is where you all are now. You like to wander, so there is no need to apologise or to go back unless someone asks.`); strolled = null;
-  const extra = notes.splice(0).map((n) => `[Stage note] ${n}`);
+  told = notes.splice(0);
   send({ t: 'turn', state: 'start' });
-  host.send([...extra, text].join('\n\n'));
+  host.send([...told.map((n) => `[Stage note] ${n}`), text].filter(Boolean).join('\n\n'));
 }
 function interrupt() {
-  epoch++; pageQuiet = true; hostWorking = false;
-  sentences.clear(); host.interrupt();
+  epoch++; pageQuiet = true; hostWorking = false; playing.length = 0;
+  sentences.clear();
+  if (host.interrupt()) notes.unshift(...told); told = []; // news nobody read yet is still news
   // the next answer must not wait behind sentences nobody will hear
   reading.abort(); reading = new AbortController(); voice = Promise.resolve();
 }
@@ -95,7 +98,7 @@ async function pipeUp(text: string, loud: number, who?: Guest, wait = 0) {
   try { if (!hohos.has(text)) hohos.set(text, await speak(text, 30_000, undefined, who)); } catch { return false; }
   if (wait) await new Promise((r) => setTimeout(r, wait));
   if (mine !== epoch || !up.speech || !quiet()) return false;
-  pageQuiet = false; send({ t: 'say', text, audio: hohos.get(text)!, who, loud });
+  pageQuiet = false; playing.push(text); send({ t: 'say', text, audio: hohos.get(text)!, who, loud });
   return true;
 }
 async function hoho(tries = 5) {
@@ -124,7 +127,7 @@ function soon() {
   if (gap) clearTimeout(gap);
   gap = setTimeout(() => {
     if (!notes.length || hostWorking || !pageQuiet || listener || !up.host) return;
-    ask(`[Stage note] ${notes.splice(0).join('\n[Stage note] ')}`, false);
+    ask('', false);
   }, 900);
 }
 function note(text: string) { notes.push(text); soon(); }
@@ -189,7 +192,7 @@ async function publish(name: string, source: string) {
 }
 
 // ---- tools and hooks over HTTP ----
-const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }), celebrate: (kind) => send({ t: 'celebrate', kind }), music: (what) => send({ t: 'music', what }), walk: (where) => send({ t: 'walk', where }), copy: (what) => send({ t: 'copy', what }), missus(move, line) { if (host.cutOff) return; if (move) send({ t: 'missus', move }); if (line && hostWorking) { sentences.flush(); utter(line, 'mrs_claus'); } }, friend(who, act, line) { if (host.cutOff) return; if (act) send({ t: 'friend', who, act }); if (line && hostWorking) { sentences.flush(); utter(line, who === 'elves' || who === 'everyone' ? 'pip' : who); } } });
+const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }), celebrate: (kind) => send({ t: 'celebrate', kind }), music: (what) => send({ t: 'music', what }), walk: (where) => send({ t: 'walk', where }), copy: (what) => send({ t: 'copy', what }), missus(move, line) { if (move) send({ t: 'missus', move }); if (line && hostWorking) { sentences.flush(); utter(line, 'mrs_claus'); } }, friend(who, act, line) { if (act) send({ t: 'friend', who, act }); if (line && hostWorking) { sentences.flush(); utter(line, who === 'elves' || who === 'everyone' ? 'pip' : who); } } });
 const hostCrew = crew(() => `turn:${turn}`), elfCrew = crew(() => `job:${job?.id ?? 0}`);
 
 async function readBody(req: IncomingMessage) { const b: Buffer[] = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2e6) throw new Error('too big'); b.push(c); } return Buffer.concat(b).toString(); }
@@ -212,6 +215,8 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     }
     if (url.pathname === '/mcp/host' || url.pathname === '/mcp/elf') {
       const parsed = JSON.parse(await readBody(req));
+      // he was cut off: whatever he still wanted to do belongs to a question nobody is waiting on
+      if (url.pathname === '/mcp/host' && host.cutOff && parsed.method === 'tools/call') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ jsonrpc: '2.0', id: parsed.id, result: { content: [{ type: 'text', text: 'A guest cut you off, so this was not done.' }], isError: true } })); return; }
       const mcp = url.pathname === '/mcp/host' ? hostTools(hostCrew) : elfTools(elfCrew);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on('close', () => { void transport.close(); void mcp.close(); });
@@ -235,32 +240,35 @@ wss.on('connection', (ws: WebSocket) => {
   page = ws; pageQuiet = true;
   status(); send(world.message()); send({ t: 'chat', lines: chat }); showJobs(); soon();
   ws.on('close', () => { if (page === ws) { page = null; deafen(); } });
-  ws.on('message', (data, binary) => {
+  ws.on('error', (e) => { console.error('[page]', e.message); ws.close(); });
+  ws.on('message', (data, binary) => { try { receive(data as Buffer, binary); } catch (e) { console.error('[page]', (e as Error).message); } });
+  function receive(data: Buffer, binary: boolean) {
     if (page !== ws) return;
-    if (binary) { if (listener) listener.push(data as Buffer); else standby?.push(data as Buffer); return; }
+    if (binary) { if (listener) listener.push(data); else standby?.push(data); return; }
     const m = JSON.parse(String(data)) as ToBridge;
     switch (m.t) {
       case 'mic': void mic(m.on, m.cancel); break;
-      case 'standby': standby?.stop(); standby = !m.on || !up.speech ? null : m.on === 'stop' ? new Standby(() => { log('told to stop'); halt(); }, true) : new Standby(wake); break;
-      case 'text': interrupt(); if (onlyStop(m.text)) halt(); else ask(m.text.slice(0, 400), true); break;
+      case 'standby': standby?.stop(); standby = !m.on || !up.speech ? null : new Standby(wake, m.on === 'stop' ? { stop() { log('told to stop'); halt(); }, playing: () => playing } : null); break;
+      case 'text': listener?.cancel(); listener = null; interrupt(); if (onlyStop(m.text)) halt(); else ask(m.text.slice(0, 400), true); break;
       case 'interrupt': interrupt(); break;
       case 'hoho': void hoho(); break;
       case 'wander': wander(m.to); break;
       case 'missus': dropBy(m.here); break;
       case 'camera': log('camera:', m.problem); note(m.problem.slice(0, 300)); break;
-      case 'quiet': pageQuiet = true; soon(); break;
+      case 'quiet': pageQuiet = true; playing.length = 0; soon(); break;
       case 'undo': world.undo(); break;
       case 'reset': world.reset(`key:${Date.now()}`); break;
       case 'effectResult': waiting.get(m.id)?.(m); break;
       case 'effectCrashed': if (world.now.effects.some((e) => e.name === m.name)) { log(`effect ${m.name} crashed:`, m.error); world.crash(m.name); note(`The effect ${m.name} fell apart and was taken off stage.`); } break;
     }
-  });
+  }
 });
 
 function deafen() { listener?.cancel(); listener = null; standby?.stop(); standby = null; }
 const listen = (heard?: Buffer) => new Listener((committed, tentative) => send({ t: 'transcript', committed, tentative, final: false }), heard);
+let called: Listener | null = null; // the one that began with his name
 /** Someone said "Hey Santa": carry on with the audio so far, so nothing they said gets lost. */
-function wake(audio: Buffer) { standby = null; if (listener) return; log('wake word'); interrupt(); send({ t: 'wake' }); listener = listen(audio); }
+function wake(audio: Buffer) { standby = null; if (listener) return; log('wake word'); interrupt(); send({ t: 'wake' }); listener = called = listen(audio); }
 
 async function mic(on: boolean, cancel = false) {
   standby?.stop(); standby = null;
@@ -274,6 +282,7 @@ async function mic(on: boolean, cancel = false) {
   try { text = await mine.done; } catch (e) { console.error('[ears]', (e as Error).message); }
   if (listener !== mine) return; // someone is already talking again
   listener = null;
+  if (mine === called) text = text.slice(findWake(text)?.start ?? 0); // what they said before calling him stays here
   send({ t: 'transcript', committed: text, tentative: '', final: true });
   log(`heard in ${Date.now() - at}ms: ${text || '(nothing)'}`);
   if (text && onlyStop(text)) halt(); else if (text) ask(text, true); else soon();
@@ -284,8 +293,11 @@ server.on('error', (e) => { console.error((e as NodeJS.ErrnoException).code === 
 server.listen(PORT, '127.0.0.1', () => {
   log(`bridge on 127.0.0.1:${PORT}`);
   host.start(); elf.start();
-  void warmUp().then(() => { up.speech = true; status(); writeFileSync(MODELS_READY, ''); log('speech is warm'); });
+  void warm();
 });
+const warm = () => warmUp().then(() => { up.speech = true; status(); writeFileSync(MODELS_READY, ''); log('speech is warm'); });
+// if the speech server goes away, say so and wait for it to come back
+setInterval(() => { if (up.speech) fetch(`${SPEECH}/v1/models`, { signal: AbortSignal.timeout(3500) }).then((r) => r.body?.cancel()).catch((e) => { if (!e.cause?.code || !up.speech) return; log('speech is gone'); up.speech = false; deafen(); status(); void warm(); }); }, 1000);
 const edited = new Map<string, NodeJS.Timeout>();
 watch(`${ROOT}prompts`, (_e, f) => {
   const brain = f === 'santa.md' ? host : f === 'elf.md' ? elf : null;

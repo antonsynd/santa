@@ -20,6 +20,7 @@ export default defineConfig({
   worker: { format: 'es' },
   server: {
     host: '127.0.0.1', port: PAGE_PORT, strictPort: true,
+    cors: false, fs: { deny: ['.env', '.env.*', '*.{crt,pem}', ...['.git', '.state', '.cache', '.claude', '.venv', 'logs'].map((d) => `**/${d}/**`)] },
     headers: { 'Content-Security-Policy': csp },
     watch: { ignored: ['**/.venv/**', '**/.cache/**', '**/.state/**', '**/effects/**', '**/logs/**', '**/bridge/**', '**/prompts/**'] },
   },

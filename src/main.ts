@@ -148,8 +148,8 @@ async function press() {
   held = true;
   if (!awake) { await start(); return; }
   if (listening) { if (handsFree) finish(); return; }
-  if (!micOk) { try { await mic.open(); micOk = true; } catch { ui.toast('The mic is blocked. Allow it in the address bar, or type instead.', 6000); return; } }
   if (!online) { ui.toast('Santa is still waking up'); return; }
+  if (!micOk) { try { await mic.open(); micOk = true; } catch { ui.toast('The mic is blocked. Allow it in the address bar, or type instead.', 6000); return; } }
   if (!speechUp) { ui.toast('Santa is still finding his voice. You can type to him already', 5000); return; }
   cutIn();
   // letting go while the browser asked about the mic counts as a tap
@@ -160,7 +160,7 @@ async function press() {
 function wake() {
   if (listening) return;
   listening = true; handsFree = true; woken = true; quietFor = 0; spokeUp = false; lastText = ''; textAt = pressedAt = performance.now();
-  roam.call(); waiting = null; ui.saidDone(0); mic.start(false); sound.fx.listen(); ui.heard('', '', false); ui.wake(false); refresh();
+  sound.hush(); thinking = false; roam.call(); waiting = null; ui.saidDone(0); mic.start(false); sound.fx.listen(); ui.heard('', '', false); ui.wake(false); refresh();
 }
 function giveUp() { mic.stop(); listening = false; net.send({ t: 'mic', on: false, cancel: true }); ui.heard('', '', true); refresh(); }
 function release() {
@@ -170,7 +170,7 @@ function release() {
   finish();
 }
 function finish() { mic.stop(); listening = false; thinking = true; net.send({ t: 'mic', on: false }); sound.fx.sent(); refresh(); }
-function cutIn() { ui.saidDone(0); if (sound.speaking() || thinking) { sound.hush(); thinking = false; net.send({ t: 'interrupt' }); } }
+function cutIn() { const busy = sound.speaking() || thinking; ui.saidDone(0); sound.hush(); if (busy) { thinking = false; net.send({ t: 'interrupt' }); } } // hush in any case: a line may still be decoding
 function typed(text: string) { if (!online) { ui.toast('Santa is still waking up'); return; } if (listening) { mic.stop(); listening = false; net.send({ t: 'mic', on: false, cancel: true }); ui.heard('', '', true); }
   cutIn(); roam.call(); thinking = true; net.send({ t: 'text', text }); refresh(); }
 
@@ -193,7 +193,7 @@ const controls: Controls = {
   press: () => void press(), release,
   key(k) {
     const i = Number(k) - 1;
-    if (i >= 0 && i < ANIMS.length) santa.play(ANIMS[i]);
+    if (i >= 0 && i < 8) santa.play(ANIMS[i]);
     else if (k === '9') celebrate('fireworks');
     else if (k === '0') celebrate('confetti');
     else if (k === 'g') santa.play(pick(GAGS));
@@ -244,7 +244,7 @@ function receive(m: ToPage) {
       effects.rehearse(m.name, m.source).then(() => net.send({ t: 'effectResult', id: m.id, ok: true }), (e) => net.send({ t: 'effectResult', id: m.id, ok: false, error: String(e?.message ?? e) }));
       break;
     case 'status': online = m.host; speechUp = m.speech; ui.voice(speechUp); refresh(); break;
-    case 'benched': online = false; ui.toast('Santa moved to another window', 60_000); refresh(); break;
+    case 'benched': online = listening = thinking = micOk = false; sound.hush(); music.toggle(false); mic.close(); void follow.do('stop'); ui.toast('Santa moved to another window', 60_000); refresh(); break;
   }
 }
 const net = connect(receive, (up) => { if (!up) { online = false; waiting = null; mic.standby(false); ui.wake(false); if (listening) { mic.stop(); listening = false; } thinking = false; refresh(); } });

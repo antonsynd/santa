@@ -1,4 +1,4 @@
-import { heardStop, afterWake, findWake } from '../shared/wake.ts';
+import { afterWake, findWake, stopCall } from '../shared/wake.ts';
 import type { Guest } from '../shared/types.ts';
 import { SPEECH, STT_MODEL, TTS_MODEL } from './config.ts';
 
@@ -149,9 +149,10 @@ export class Standby {
   private onWake: (audio: Buffer) => void;
   /** Someone has just started to speak, so this could be "Hey Santa". A room that never goes quiet doesn't count. */
   get hearing() { return this.segment !== null && this.size < RATE * 2 * 2.5; }
-  private forStop: boolean;
-  /** With `forStop` it waits for "Santa, stop" instead, while he talks. */
-  constructor(onWake: (audio: Buffer) => void, forStop = false) { this.onWake = onWake; this.forStop = forStop; }
+  private forStop: { stop(): void; playing(): string[] } | null;
+  private maybe = false; // "Santa, stop" so far, but "the music" may still follow
+  /** With `forStop` it waits for "Santa, stop" instead, while he talks. "Santa, stop the music" goes to `onWake`, like any other wish. */
+  constructor(onWake: (audio: Buffer) => void, forStop: { stop(): void; playing(): string[] } | null = null) { this.onWake = onWake; this.forStop = forStop; }
   stop() { this.over = true; this.segment = null; }
   push(b: Buffer) {
     if (this.over) return;
@@ -168,7 +169,7 @@ export class Standby {
     this.quiet = loud ? 0 : this.quiet + b.length / 2 / RATE;
     // keep the last few seconds of a long conversation
     while (this.size > RATE * 2 * 5) { const old = this.segment.shift()!; this.size -= old.length; this.checked = Math.max(0, this.checked - old.length); }
-    if (!this.busy && (this.size - this.checked > RATE * 2 * (this.forStop ? 0.9 : 0.6) || this.quiet > 0.5)) void this.look();
+    if (!this.busy && (this.size - this.checked > RATE * 2 * (this.maybe ? 0.4 : this.forStop ? 0.9 : 0.6) || this.quiet > (this.maybe ? 0.25 : 0.5))) void this.look();
   }
   private async look() {
     const mine = this.segment, ended = this.quiet > 0.5;
@@ -178,12 +179,19 @@ export class Standby {
       const heard = Buffer.concat(mine), startsAt = this.total - heard.length;
       const { words } = await transcribe(heard);
       // two words are too few to tell a language by, so an accent must not count against anyone
-      if (this.forStop) { if (!this.over && heardStop(join(words))) { this.stop(); this.onWake(heard); return; } }
-      const hit = this.forStop ? null : findWake(join(words));
+      let hit: { start: number } | null = null;
+      if (this.forStop) {
+        const call = stopCall(join(words), this.forStop.playing());
+        if (call && !call.echo && !this.over) {
+          if (!call.only) hit = call;
+          else if (this.maybe || this.quiet > 0.25) { this.stop(); this.forStop.stop(); return; }
+          else this.maybe = true;
+        } else this.maybe = false;
+      } else hit = findWake(join(words));
       if (!this.over && hit && this.segment === mine) {
         // cut the audio at the wake phrase: what people said before it is nobody's business
-        let i = 0, chars = 0;
-        while (i < words.length - 1 && chars + words[i].word.length <= hit.start) chars += words[i++].word.length;
+        let i = 0;
+        while (i < words.length - 1 && join(words.slice(0, i + 1)).length <= hit.start) i++;
         const cut = startsAt + Math.floor(Math.max(0, words[i].start - 0.08) * RATE) * 2;
         const all = Buffer.concat(mine), from = Math.max(0, cut - (this.total - all.length));
         this.stop(); this.onWake(all.subarray(from));

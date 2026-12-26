@@ -54,6 +54,8 @@ export interface EffectItem { name: string; version: number }
 export interface World { scene: SceneName; mood: Mood; outfit: Outfit; props: PropItem[]; effects: EffectItem[];
   /** Set while Santa is somewhere he wandered to by himself, with the mood to go back to. Null when guests chose the place. */
   strolled: { mood: Mood } | null;
+  /** What guests asked for in the weather here. Santa's strolls leave it alone. */
+  kept: { time?: boolean; snow?: boolean; fog?: boolean };
   /** Mrs. Claus: invited by a guest, or she dropped in by herself. Null when she is away. */
   missus: 'invited' | 'dropped_in' | null }
 
@@ -64,6 +66,7 @@ export const OPENING: World = {
   props: [{ id: 'p0', kind: 'tree', spot: 'left' }, { id: 'p1', kind: 'presents', spot: 'front_left' }],
   effects: [],
   strolled: null,
+  kept: {},
   missus: null,
 };
 

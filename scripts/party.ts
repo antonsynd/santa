@@ -7,6 +7,8 @@ import { BRIDGE_PORT, PAGE_PORT, SPEECH_PORT } from '../shared/ports.ts';
 const py = `${ROOT}.venv/bin/python`;
 if (!existsSync(py)) { console.error('The speech tools are missing. See "First time" in README.md.'); process.exit(1); }
 
+if (!existsSync(`${ROOT}node_modules/.bin/vite`)) { console.error('The page is not installed yet. Run `npm install` first.'); process.exit(1); }
+
 // --fresh: Santa forgets earlier chats and the opening scene comes back. Saved effects stay.
 if (process.argv.includes('--fresh')) rmSync(STATE, { recursive: true, force: true });
 
@@ -16,6 +18,7 @@ function run(name: string, color: number, cmd: string, args: string[], env: Reco
   const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env } });
   live.set(name, p);
   for (const s of [p.stdout, p.stderr]) s?.on('data', (d) => { for (const l of String(d).split('\n')) if (l.trim() && (!quiet || /error|traceback|exception/i.test(l))) console.log(`\x1b[${color}m${name.padEnd(7)}\x1b[0m ${l}`); });
+  p.on('error', (e) => { console.error(`${name} could not start: ${e.message}`); end(); });
   p.on('exit', (code) => { if (ending) return; console.log(`${name} stopped (${code}). Starting it again.`); setTimeout(() => { if (!ending) run(name, color, cmd, args, env, quiet); }, code === 0 ? 100 : 1500); });
 }
 const has = existsSync(MODELS_READY); // the bridge writes this once both models have loaded

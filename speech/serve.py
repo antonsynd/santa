@@ -23,5 +23,25 @@ at = len(params) - 1 if params[-1].kind is inspect.Parameter.VAR_KEYWORD else le
 generate.__signature__ = signature.replace(parameters=params[:at] + [extra] + params[at:])
 whisper.Model.generate = generate
 
+
+class BridgeOnly:
+    """Only the bridge may ask for speech. Browsers always send an Origin with a request like
+    this and the bridge never does, so this keeps out every web page, and sockets altogether."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+        elif scope["type"] == "http" and any(k == b"origin" for k, _ in scope["headers"]):
+            await send({"type": "http.response.start", "status": 403, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+        else:
+            await self.app(scope, receive, send)
+
+
+server.app.add_middleware(BridgeOnly)
+
 if __name__ == "__main__":
     server.main()

@@ -35,7 +35,9 @@ export class WorldStore {
       timers.set(f, setTimeout(() => {
         const name = f.slice(0, -3), before = this.sources.get(name), on = this.now.effects.find((e) => e.name === name);
         if (!on || !this.load(name) || this.sources.get(name) === before) return;
-        on.version = ++this.version; this.keep(on); this.save();
+        // undo keeps the edit too, instead of writing the old file back over it
+        const old = on.version, version = ++this.version; this.keep({ name, version });
+        this.slip(() => true, (w) => { for (const e of w.effects) if (e.name === name && e.version === old) e.version = version; });
       }, 120));
     });
   }
@@ -71,8 +73,8 @@ export class WorldStore {
     const from = this.now.scene; if (from === to) return;
     this.slip((w) => w.scene === from, (w) => {
       // back to the mood from before his stroll, unless a guest changed it on the way
-      const m = w.strolled && same(w.mood, moodFor(w.scene, w.strolled.mood)) ? w.strolled.mood : w.mood;
-      w.scene = to; w.strolled = { mood: m }; w.mood = moodFor(to, m);
+      const m = w.strolled && same(w.mood, moodFor(w.scene, w.strolled.mood, w.kept)) ? w.strolled.mood : w.mood;
+      w.scene = to; w.strolled = { mood: m }; w.mood = moodFor(to, m, w.kept);
     });
   }
   /** Mrs. Claus came or went by herself. */
@@ -84,7 +86,12 @@ export class WorldStore {
   reset(group: string) { return this.change(group, (w) => Object.assign(w, structuredClone(OPENING))); }
 
   putEffect(group: string, name: string, source?: string) {
-    if (source !== undefined) writeFileSync(`${EFFECTS}${name}.js`, source);
+    if (source !== undefined) {
+      // an effect saved earlier under this name steps aside instead of being lost
+      const old = this.now.effects.some((e) => e.name === name) ? null : this.source(name);
+      if (old !== null && old !== source) { let n = 2; while (existsSync(`${EFFECTS}${name}_${n}.js`)) n++; writeFileSync(`${EFFECTS}${name}_${n}.js`, old); }
+      writeFileSync(`${EFFECTS}${name}.js`, source);
+    }
     if (!this.load(name)) return false;
     const item: EffectItem = { name, version: ++this.version };
     this.keep(item);

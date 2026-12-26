@@ -6,11 +6,11 @@ export class Sentences {
   push(t: string) {
     this.buf += t;
     for (;;) {
-      const m = /^[\s\S]*?(?:[。！？]+["”』」]*|[.!?…]+["”')\]]*(?=\s))/.exec(this.buf);
+      const m = /^[\s\S]*?(?:[。！？]+["”』」]*|(?<!\b(?:Mrs?|Ms|Dr|St|Jr))[.!?…]+["”')\]]*(?=\s))/.exec(this.buf);
       if (!m) return;
       let end = m[0].length;
       // glue very short openers such as "Ho!" to what follows, but only if it is already here
-      if (m[0].trim().length < 5) { const n = /^[\s\S]*?(?:[。！？]+|[.!?…]+(?=\s))/.exec(this.buf.slice(end)); if (!n) return; end += n[0].length; }
+      if (m[0].trim().length < 5) { const n = /^[\s\S]*?(?:[。！？]+|(?<!\b(?:Mrs?|Ms|Dr|St|Jr))[.!?…]+(?=\s))/.exec(this.buf.slice(end)); if (!n) return; end += n[0].length; }
       this.emit(this.buf.slice(0, end)); this.buf = this.buf.slice(end);
     }
   }

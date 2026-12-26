@@ -21,7 +21,7 @@ export function createMic(onPcm: (d: ArrayBuffer) => void, onLost: () => void) {
     const source = c.createMediaStreamSource(stream);
     source.connect(node);
     // without this, a lost mic would keep mixing silence into the next one
-    unplug = () => { unplug = () => {}; node.port.onmessage = null; node.port.close(); source.disconnect(); node.disconnect(); last = []; level = 0; };
+    unplug = () => { unplug = () => {}; node.port.onmessage = null; node.port.close(); source.disconnect(); node.disconnect(); for (const t of stream.getTracks()) { t.onended = null; t.stop(); } last = []; level = 0; };
   })().catch((e) => { ready = null; throw e; });
   return {
     open,
@@ -30,5 +30,7 @@ export function createMic(onPcm: (d: ArrayBuffer) => void, onLost: () => void) {
     standby(on: boolean) { standby = on; },
     start(fresh = true) { live = true; standby = false; if (!fresh) { last = []; return; } for (const d of last) onPcm(d); last = []; },
     stop() { live = false; },
+    /** Lets go of the mic altogether. */
+    close() { unplug(); ready = null; live = standby = false; },
   };
 }

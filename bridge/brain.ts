@@ -71,14 +71,15 @@ export class Brain {
   restart() { if (this.child) { this.replacing = true; this.child.kill(); } }
 
   send(text: string) { this.waiting.push(text); this.next(); }
-  /** Stops the current turn. Unless `report` is set, nothing more is heard from it. */
+  /** Stops the current turn. Unless `report` is set, nothing more is heard from it. True if a message was dropped before it was ever read. */
   interrupt(report = false) {
-    this.waiting = [];
-    if (this.running === null || !this.child || this.stale) return;
+    const unread = this.waiting.length > 0; this.waiting = [];
+    if (this.running === null || !this.child || this.stale) return unread;
     this.stale = !report;
     this.child.stdin.write(JSON.stringify({ type: 'control_request', request_id: crypto.randomUUID(), request: { subtype: 'interrupt' } }) + '\n');
     const c = this.child;
     this.watchdog ??= setTimeout(() => { this.watchdog = null; if (this.running && this.child === c) c.kill(); }, 4000);
+    return unread;
   }
   private next() {
     if (this.running !== null || !this.child || !this.waiting.length) return;
