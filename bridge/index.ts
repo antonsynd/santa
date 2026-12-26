@@ -3,7 +3,7 @@ import { watch, writeFileSync } from 'node:fs';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { onlyStop } from '../shared/wake.ts';
-import type { FriendName, Body, ChatLine, Job, ToBridge, ToPage } from '../shared/types.ts';
+import { HOMES, type Body, type ChatLine, type FriendName, type Job, type SceneName, type ToBridge, type ToPage } from '../shared/types.ts';
 import { Brain } from './brain.ts';
 import { check } from './check.ts';
 import { ELF_MODEL, HOST_MODEL, MODELS_READY, PAGE_ORIGINS, PORT, ROOT } from './config.ts';
@@ -29,13 +29,15 @@ function addLine(role: ChatLine['role'], text: string) { const l = { id: ++lineI
 // ---- Santa's turn: text streams in, sentences go out as sound ----
 let turn = 0, epoch = 0, hostWorking = false, pageQuiet = true, listener: Listener | null = null, standby: Standby | null = null;
 let voice: Promise<void> = Promise.resolve(), reading = new AbortController(), spoken: ChatLine | null = null, askedAt = 0, firstSound = false;
+/** How loud he is when nobody asked: news from the stage, and a ho ho ho. An answer to a guest is 1. */
+const NEWS = 0.5, HO = 0.25;
 let asked = false; // a guest started this turn, rather than news from the stage
 const notes: string[] = [];
 
 /** Queues one spoken line, for Santa or for one of his friends. */
 function utter(text: string, who?: FriendName) {
   if (!/[\p{L}\p{N}]/u.test(text)) return; // a lone dash is Santa choosing to say nothing
-  const mine = epoch, soft = !asked;
+  const mine = epoch, loud = asked ? 1 : NEWS;
   if (who) { chat.push({ id: ++lineId, role: 'santa', text, who }); if (chat.length > 40) chat.shift(); send({ t: 'chat', lines: chat }); spoken = null; }
   else if (spoken) { spoken.text += (/[\u3400-\u9fff。！？]$/.test(spoken.text) ? '' : ' ') + text; send({ t: 'chat', lines: chat }); } else spoken = addLine('santa', text);
   const sound = up.speech ? speak(text, 30_000, reading.signal, who).catch((e) => { if (mine === epoch) console.error('[voice]', e.message); return null; }) : Promise.resolve(null);
@@ -44,7 +46,7 @@ function utter(text: string, who?: FriendName) {
     if (mine !== epoch) return;
     if (!firstSound) { firstSound = true; log(`Santa spoke ${((Date.now() - askedAt) / 1000).toFixed(1)}s after the question`); }
     pageQuiet = false;
-    send({ t: 'say', turn, text, audio, who, soft });
+    send({ t: 'say', turn, text, audio, who, loud });
   });
 }
 const sentences = new Sentences((text) => utter(text));
@@ -67,6 +69,7 @@ function ask(text: string, fromGuest: boolean) {
   if (host.busy) interrupt();
   turn++; hostWorking = true; asked = fromGuest; spoken = null; askedAt = Date.now(); firstSound = false;
   if (fromGuest) addLine('guest', text);
+  if (strolled === world.now.scene) notes.push(`While nobody needed you, you strolled over to the ${strolled}. That is where you all are now.`); strolled = null;
   const extra = notes.splice(0).map((n) => `[Stage note] ${n}`);
   send({ t: 'turn', turn, state: 'start' });
   host.send([...extra, text].join('\n\n'));
@@ -82,14 +85,20 @@ function halt() { interrupt(); send({ t: 'stop' }); }
 /** A ho ho ho out of nowhere. Each is read once and kept. It never talks over a guest. */
 const HOHO = ['Ho ho ho!', 'Ho, ho, hooo!', 'Ho ho ho! Merry Christmas!', 'Hmm hm hm, ho ho!', 'Ho ho! Oh, I do love this song.', 'Ho ho ho! Who ate my cookies?', '呵呵呵，圣诞快乐！'];
 const hohos = new Map<string, string>();
-let lastHo = '';
+let lastHo = '', strolled: SceneName | null = null;
 async function hoho(tries = 5) {
   const free = () => up.speech && !hostWorking && pageQuiet && !listener && !standby?.hearing;
   if (!free()) { if (tries > 0 && !hostWorking && !listener) setTimeout(() => void hoho(tries - 1), 1500); return; }
   const text = HOHO.filter((h) => h !== lastHo)[Math.floor(Math.random() * (HOHO.length - 1))], mine = epoch;
   try { if (!hohos.has(text)) hohos.set(text, await speak(text)); } catch { return; }
   if (mine !== epoch || !free()) return;
-  lastHo = text; pageQuiet = false; send({ t: 'say', turn, text, audio: hohos.get(text)!, soft: true });
+  lastHo = text; pageQuiet = false; send({ t: 'say', turn, text, audio: hohos.get(text)!, loud: HO });
+}
+/** With nobody talking and nothing being built, he may stroll from one of his own places to another. A trip that guests asked for is left alone. */
+function wander(to: SceneName) {
+  const home = (s: SceneName) => (HOMES as readonly string[]).includes(s);
+  if (hostWorking || listener || standby?.hearing || jobs.some((j) => j.state === 'queued' || j.state === 'working') || !home(to) || !home(world.now.scene)) return;
+  log('strolled to', to); world.wander(to); strolled = to;
 }
 /** Stage news waits for a gap in the conversation, then Santa brings it up himself. */
 let gap: NodeJS.Timeout | null = null;
@@ -220,6 +229,7 @@ wss.on('connection', (ws: WebSocket) => {
       case 'text': interrupt(); if (onlyStop(m.text)) halt(); else ask(m.text.slice(0, 400), true); break;
       case 'interrupt': interrupt(); break;
       case 'hoho': void hoho(); break;
+      case 'wander': wander(m.to); break;
       case 'camera': log('camera:', m.problem); note(m.problem.slice(0, 300)); break;
       case 'quiet': pageQuiet = true; soon(); break;
       case 'undo': world.undo(); break;

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
-import { OPENING, type EffectItem, type World } from '../shared/types.ts';
+import { OPENING, type EffectItem, type SceneName, type World } from '../shared/types.ts';
 import { check } from './check.ts';
 import { EFFECTS, STATE } from './config.ts';
 
@@ -53,6 +53,8 @@ export class WorldStore {
     this.save();
     return true;
   }
+  /** Santa strolled somewhere else by himself. Not a guest's change, so undo neither sees it nor takes them back. */
+  wander(to: SceneName) { const from = this.now.scene; if (from === to) return; this.now.scene = to; for (let i = this.past.length - 1; i >= 0 && this.past[i].world.scene === from; i--) this.past[i].world.scene = to; this.save(); }
   undo() { const p = this.past.pop(); if (!p) return false; this.now = p.world;
     for (const e of this.now.effects) { const was = this.originals.get(`${e.name}@${e.version}`); if (was !== undefined && was !== this.source(e.name)) writeFileSync(`${EFFECTS}${e.name}.js`, was); }
     this.now.effects = this.now.effects.filter((e) => this.load(e.name)); this.save(); return true;

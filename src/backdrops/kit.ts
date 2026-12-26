@@ -157,7 +157,7 @@ const sameLook = (m: THREE.Material) => {
   const s = m as THREE.MeshStandardMaterial;
   // glowing, textured and see-through materials are animated or special, so only the very same one may merge
   if (m.type !== 'MeshStandardMaterial' || s.map || s.emissiveMap || m.transparent || s.emissive.getHex() || s.flatShading) return m.uuid;
-  return [s.color.getHex(), s.roughness, s.metalness, s.side, s.fog].join();
+  return [s.color.getHex(), s.roughness, s.metalness, s.side, s.fog, s.vertexColors].join();
 };
 /** Merges everything that never moves into a few big meshes, so hundreds of bulbs and boards cost almost nothing. */
 export function bake(root: THREE.Object3D, moving: THREE.Object3D[] = []) {
@@ -169,7 +169,7 @@ export function bake(root: THREE.Object3D, moving: THREE.Object3D[] = []) {
     if (m.isMesh && !(o as THREE.InstancedMesh).isInstancedMesh && !Array.isArray(m.material) && m.material.type !== 'ShaderMaterial' && !m.children.some((c) => skip.has(c))) {
       const key = `${sameLook(m.material)}|${m.castShadow}|${m.receiveShadow}`;
       const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-      for (const n of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(n)) g.deleteAttribute(n);
+      for (const n of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(n) && !(n === 'color' && m.material.vertexColors)) g.deleteAttribute(n);
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
       g.morphAttributes = {}; g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(back, m.matrixWorld));
       if (!sets.has(key)) sets.set(key, { m: m.material, cast: m.castShadow, take: m.receiveShadow, gs: [] });
@@ -180,4 +180,39 @@ export function bake(root: THREE.Object3D, moving: THREE.Object3D[] = []) {
   root.children.forEach(walk);
   for (const m of gone) { const kids = [...m.children]; for (const k of kids) { k.updateMatrixWorld(true); root.attach(k); } m.removeFromParent(); m.geometry.dispose(); }
   for (const { m, cast, take, gs } of sets.values()) { const o = new THREE.Mesh(mergeGeometries(gs)!, m); gs.forEach((g) => g.dispose()); o.castShadow = cast; o.receiveShadow = take; root.add(o); }
+}
+
+export type Part = [g: THREE.BufferGeometry, color: string, x?: number, y?: number, z?: number, rx?: number, ry?: number, rz?: number];
+/** Many coloured parts as one mesh, so a whole toy costs a single draw. */
+export function fuse(parts: Part[], roughness = 0.4) {
+  const d = new THREE.Object3D(), c = new THREE.Color();
+  const gs = parts.map(([geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0]) => {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone(), n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    c.set(color); for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    d.position.set(x, y, z); d.rotation.set(rx, ry, rz); d.updateMatrix(); g.applyMatrix4(d.matrix); geo.dispose();
+    return g;
+  });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness }), o = new THREE.Mesh(mergeGeometries(gs)!, m);
+  gs.forEach((g) => g.dispose()); o.castShadow = o.receiveShadow = true;
+  return o;
+}
+
+/** A fir made of drooping skirts; the snow version is the same skirts, a little higher and shorter. */
+export function pine(snow: boolean) {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 6; i++) {
+    const R = 1.3 * (1 - i / 6.6), y = 0.55 + i * 0.6, H = 1.0 - i * 0.04, reach = snow ? 0.8 : 1, pts: THREE.Vector2[] = [];
+    for (let k = 0; k <= 8; k++) { const u = k / 8; pts.push(new THREE.Vector2(R * reach * u ** 0.8 + 0.001, y + H * (1 - u * reach) ** 1.25 + (snow ? 0.06 : 0))); }
+    if (!snow) pts.push(new THREE.Vector2(R * 0.5, y + 0.12));
+    else pts.push(new THREE.Vector2(R * reach * 0.94, y + H * (1 - reach) ** 1.25 - 0.03));
+    const g = new THREE.LatheGeometry(pts, 40), p = g.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const x = p.getX(k), z = p.getZ(k), d = Math.hypot(x, z), a = Math.atan2(z, x), e = (d / R) ** 2, w = Math.sin(a * 8 + i * 1.7) * 0.6 + Math.sin(a * 13 + i) * 0.4;
+      const s = 1 + w * (snow ? 0.13 : 0.08) * e; p.setXYZ(k, x * s, p.getY(k) - e * (0.07 + w * 0.06), z * s);
+    }
+    g.computeVertexNormals(); g.deleteAttribute('uv'); parts.push(g);
+  }
+  return mergeGeometries(parts)!;
 }

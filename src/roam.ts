@@ -4,14 +4,14 @@ import type { Friends } from './friends.ts';
 import type { Santa } from './santa.ts';
 
 /** What Santa does when nobody needs him: little habits, strolls, visits, sometimes a trip off screen. He hurries back when called. */
-export interface Stagecraft { santa(): Santa; friends(): Friends; props(): THREE.Vector3[]; wide(): number; hoho(): void }
+export interface Stagecraft { santa(): Santa; friends(): Friends; props(): THREE.Vector3[]; wide(): number; hoho(): void; travel(): void }
 
 const HABITS: AnimName[] = ['stretch', 'yawn', 'belly_pat', 'look_around', 'warm_hands', 'groove', 'groove', 'tiptoe', 'check_list', 'check_list', 'wave', 'clap'];
 const SHOWING_OFF: AnimName[] = ['twist', 'disco', 'floss', 'hula', 'moonwalk', 'flex', 'robot', 'swim', 'square_dance'];
 const any = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
 export function createRoam(on: Stagecraft) {
-  let wait = 5, last: AnimName | null = null, lastTrip = 0, clock = 0, awayUntil = 0, sent = false, side = 1, nextHo = 150 + Math.random() * 120;
+  let wait = 5, last: AnimName | null = null, lastTrip = 0, clock = 0, awayUntil = 0, sent = false, travelling = false, side = 1, nextHo = 150 + Math.random() * 120, nextTrip = 240 + Math.random() * 120;
   const at = (x: number, z: number) => new THREE.Vector3(x, 0, z);
   const clear = (x: number, z: number) => on.props().every((p) => Math.hypot(p.x - x, p.z - z) > 1.75);
   function somewhere() {
@@ -33,16 +33,16 @@ export function createRoam(on: Stagecraft) {
       s.walk(at(p.x + (p.x > s.group.position.x ? -1.75 : 1.75), p.z + 0.1), false, () => { const q = f.where(pal); if (q) s.face(q); s.play(any(['wave', 'clap', 'laugh_quietly'] as const)); f.greet(pal, s.group.position); }); return;
     }
     if (r < 0.94) { s.play(any(SHOWING_OFF)); f.join(); return; }
-    if (clock - lastTrip > 75) leave(); else habit();
+    if (clock - lastTrip > 75 && clock < nextTrip - 40) leave(); else habit();
   }
   return {
     /** He was told to be quiet, so no ho ho ho for a while. */
     hush() { nextHo = clock + 300; },
     /** Somebody needs him, wherever he is. */
-    call() { sent = false; awayUntil = 0; wait = 6; const s = on.santa(), p = s.group.position; if (Math.hypot(p.x, p.z) > 0.15 || s.walking) s.walk(at(0, 0), true); },
+    call() { sent = travelling = false; awayUntil = 0; wait = 6; const s = on.santa(), p = s.group.position; if (Math.hypot(p.x, p.z) > 0.15 || s.walking) s.walk(at(0, 0), true); },
     /** A guest told him where to go. He stays there until he is called or told otherwise. */
     send(where: WalkTo) {
-      const s = on.santa(); awayUntil = 0; wait = 5;
+      const s = on.santa(); awayUntil = 0; travelling = false; wait = 5;
       if (where === 'home') { this.call(); return; }
       if (where === 'stroll') { sent = false; s.walk(somewhere(), false, () => s.walk(somewhere(), false, () => habit())); return; }
       sent = true;
@@ -51,6 +51,7 @@ export function createRoam(on: Stagecraft) {
     },
     update(dt: number, free: boolean) {
       clock += dt; const s = on.santa();
+      if (travelling && !s.walking) { travelling = false; if (awayUntil) { awayUntil = clock + 3.5; on.travel(); } }
       if (awayUntil && clock > awayUntil && !s.walking) { awayUntil = 0; // back again, sometimes from the other side
         if (Math.random() < 0.5) s.group.position.x *= -1;
         s.walk(Math.random() < 0.5 ? at(0, 0) : somewhere(), false, () => s.play(any(['wave', 'tada', 'check_list'] as const))); wait = 4; return; }
@@ -59,8 +60,12 @@ export function createRoam(on: Stagecraft) {
       if (!free || s.busy || awayUntil) return;
       if ((wait -= dt) > 0) return;
       wait = 2.5 + Math.random() * 4.5;
+      // every 5 to 9 minutes he walks off and turns up in another of his places
+      if (!sent && clock > nextTrip) { nextTrip = clock + 300 + Math.random() * 240; leave(); travelling = true; return; }
       if (sent) { if (Math.abs(s.group.position.x) < 5) habit(); } else whim();
     },
+    /** Go now, for trying it out. */
+    trip() { nextTrip = 0; wait = 0; },
     get info() { return { sent, away: awayUntil > 0, wait: +wait.toFixed(1) }; },
   };
 }

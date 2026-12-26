@@ -28,11 +28,9 @@ export function level() {
 }
 
 // ---- Santa's voice: sentences play back to back ----
-/** How loud he is when nobody asked him anything, next to 1 for an answer. */
-const SOFT = 0.5;
 export type Speaker = 'santa' | FriendName;
 const PITCH: Record<Speaker, number> = { santa: 1, pip: 1.24, juniper: 1.17, comet: 0.86 };
-let queue: { text: string; buffer: AudioBuffer | null; turn: number; who: Speaker; soft: boolean }[] = [], who: Speaker = 'santa';
+let queue: { text: string; buffer: AudioBuffer | null; turn: number; who: Speaker; loud: number }[] = [], who: Speaker = 'santa';
 /** Whose voice is playing now. */
 export const speaker = () => who;
 let now: { src: AudioBufferSourceNode | null; timer: number } | null = null;
@@ -40,13 +38,13 @@ let onLine: (text: string, who: Speaker) => void = () => {}, onQuiet: () => void
 let epoch = 0, decoding: Promise<void> = Promise.resolve();
 export function onVoice(line: typeof onLine, quiet: typeof onQuiet) { onLine = line; onQuiet = quiet; }
 export const speaking = () => now !== null || queue.length > 0;
-export function say(turn: number, text: string, b64: string | null, by: Speaker = 'santa', soft = false) {
+export function say(turn: number, text: string, b64: string | null, by: Speaker = 'santa', loud = 1) {
   const mine = epoch;
   decoding = decoding.then(async () => {
     let buffer: AudioBuffer | null = null;
     if (b64) try { buffer = await audio().decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer); } catch { /* the caption still shows */ }
     if (mine !== epoch) return;
-    queue.push({ turn, text, buffer, who: by, soft });
+    queue.push({ turn, text, buffer, who: by, loud });
     if (!now) next();
   });
 }
@@ -57,7 +55,7 @@ function next() {
   // `now` is set before onLine, because the page asks speaking() from inside it
   if (!q.buffer || !unlocked()) { now = { src: null, timer: window.setTimeout(next, 900 + q.text.length * 45) }; onLine(q.text, q.who); return; }
   const src = audio().createBufferSource();
-  src.buffer = q.buffer; const g = audio().createGain(); g.gain.value = q.soft ? SOFT : 1; src.connect(g).connect(voice);
+  src.buffer = q.buffer; const g = audio().createGain(); g.gain.value = q.loud; src.connect(g).connect(voice);
   src.onended = () => { if (now?.src === src) next(); };
   now = { src, timer: 0 };
   src.playbackRate.value = PITCH[q.who];

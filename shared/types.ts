@@ -1,4 +1,8 @@
-export const SCENES = ['village', 'workshop', 'beach', 'space', 'shanghai'] as const;
+export const SCENES = ['village', 'workshop', 'factory', 'castle', 'beach', 'space', 'shanghai'] as const;
+/** Rooms: no sky, no snow, no fireworks. */
+export const INDOORS: readonly string[] = ['workshop', 'factory'];
+/** Santa's own places, which he strolls between when nobody needs him. */
+export const HOMES = ['village', 'workshop', 'factory', 'castle'] as const;
 export const TIMES = ['night', 'dawn', 'day', 'sunset'] as const;
 export const ANIMS = ['wave', 'laugh', 'dance', 'nod', 'shrug', 'point', 'facepalm', 'spin',
   'clap', 'bow', 'dab', 'flex', 'hands_up', 'tada', 'hero', 'salute', 'blow_kiss', 'karate', 'meditate',
@@ -52,7 +56,7 @@ export type Body = 'think' | 'cast' | 'hammer' | 'look' | 'idle';
 export type ToPage =
   | { t: 'world'; world: World; sources: Record<string, string> }
   | { t: 'transcript'; committed: string; tentative: string; final: boolean }
-  | { t: 'say'; turn: number; text: string; audio: string | null; who?: FriendName; soft?: boolean }
+  | { t: 'say'; turn: number; text: string; audio: string | null; who?: FriendName; loud?: number }
   | { t: 'turn'; turn: number; state: 'start' | 'end' }
   | { t: 'chat'; lines: ChatLine[] }
   | { t: 'jobs'; jobs: Job[] }
@@ -77,6 +81,7 @@ export type ToBridge =
   | { t: 'quiet' }
   | { t: 'camera'; problem: string }
   | { t: 'hoho' }
+  | { t: 'wander'; to: SceneName }
   | { t: 'undo' } | { t: 'reset' }
   | { t: 'effectResult'; id: number; ok: boolean; error?: string }
   | { t: 'effectCrashed'; name: string; error: string };

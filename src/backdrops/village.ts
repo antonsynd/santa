@@ -1,28 +1,9 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { rng } from '../fluff.ts';
-import { add, bake, bow, candyCane, clock, garland, glow, ground, halo, lights, puffs, scatter, sparkle, std, wreath, type Backdrop } from './kit.ts';
+import { add, bake, bow, candyCane, clock, garland, glow, ground, halo, lights, pine, puffs, scatter, sparkle, std, wreath, type Backdrop } from './kit.ts';
 
 type P3 = [number, number, number];
-
-/** A fir made of drooping skirts; the snow version is the same skirts, a little higher and shorter. */
-function pine(snow: boolean) {
-  const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 6; i++) {
-    const R = 1.3 * (1 - i / 6.6), y = 0.55 + i * 0.6, H = 1.0 - i * 0.04, reach = snow ? 0.8 : 1, pts: THREE.Vector2[] = [];
-    for (let k = 0; k <= 8; k++) { const u = k / 8; pts.push(new THREE.Vector2(R * reach * u ** 0.8 + 0.001, y + H * (1 - u * reach) ** 1.25 + (snow ? 0.06 : 0))); }
-    if (!snow) pts.push(new THREE.Vector2(R * 0.5, y + 0.12));
-    else pts.push(new THREE.Vector2(R * reach * 0.94, y + H * (1 - reach) ** 1.25 - 0.03));
-    const g = new THREE.LatheGeometry(pts, 40), p = g.attributes.position;
-    for (let k = 0; k < p.count; k++) {
-      const x = p.getX(k), z = p.getZ(k), d = Math.hypot(x, z), a = Math.atan2(z, x), e = (d / R) ** 2, w = Math.sin(a * 8 + i * 1.7) * 0.6 + Math.sin(a * 13 + i) * 0.4;
-      const s = 1 + w * (snow ? 0.13 : 0.08) * e; p.setXYZ(k, x * s, p.getY(k) - e * (0.07 + w * 0.06), z * s);
-    }
-    g.computeVertexNormals(); g.deleteAttribute('uv'); parts.push(g);
-  }
-  return mergeGeometries(parts)!;
-}
 
 export function create(): Backdrop {
   const group = new THREE.Group(), r = rng(12), ticks: ((t: number, flicker: number) => void)[] = [];

@@ -2,7 +2,7 @@ import '@fontsource/mountains-of-christmas/700.css';
 import '@fontsource-variable/nunito';
 import './style.css';
 import * as THREE from 'three';
-import { ANIMS, OPENING, SCENES, type SceneName, type ToPage, type World, type Party } from '../shared/types.ts';
+import { ANIMS, HOMES, INDOORS, OPENING, SCENES, type SceneName, type ToPage, type World, type Party } from '../shared/types.ts';
 import { createStage, FPS } from './stage.ts';
 import { createSanta, type Attitude } from './santa.ts';
 import { createSnow } from './snow.ts';
@@ -24,13 +24,15 @@ import { afterWake } from '../shared/wake.ts';
 import { puffs, type Backdrop } from './backdrops/kit.ts';
 import * as village from './backdrops/village.ts';
 import * as workshop from './backdrops/workshop.ts';
+import * as factory from './backdrops/factory.ts';
+import * as castle from './backdrops/castle.ts';
 import * as beach from './backdrops/beach.ts';
 import * as space from './backdrops/space.ts';
 import * as shanghai from './backdrops/shanghai.ts';
 
 // ---- what is on stage. The bridge owns the real copy; this one lets the page run alone. ----
 let world: World = structuredClone(OPENING), sources: Record<string, string> = {};
-let scenes: Record<SceneName, { create(): Backdrop }> = { village, workshop, beach, space, shanghai };
+let scenes: Record<SceneName, { create(): Backdrop }> = { village, workshop, factory, castle, beach, space, shanghai };
 
 const stage = createStage(document.getElementById('stage') as HTMLCanvasElement);
 let santa = createSanta(), snow = createSnow(), props = createProps();
@@ -50,8 +52,11 @@ const hands = {
 };
 let friends = createFriends(hands);
 stage.scene.add(friends.root);
-const roamer = { santa: () => santa, friends: () => friends, props: hands.obstacles, wide: () => Math.min(1.1, stage.camera.aspect / 1.78), hoho: () => net.send({ t: 'hoho' }) };
+const roamer = { santa: () => santa, friends: () => friends, props: hands.obstacles, wide: () => Math.min(1.1, stage.camera.aspect / 1.78), hoho: () => net.send({ t: 'hoho' }), travel };
+/** He strolls between his own places, but never away from somewhere a guest took him. A guest's choice also stands for ten minutes. */
+function travel() { const now = HOMES.find((s) => s === shown); if (!now || performance.now() < stayUntil) return; const rest = HOMES.filter((s) => s !== now); strolling = true; setTimeout(() => { strolling = false; }, 6000); net.send({ t: 'wander', to: rest[Math.floor(Math.random() * rest.length)] }); }
 let roam = createRoam(roamer);
+let strolling = false, stayUntil = 0;
 let backdrop: Backdrop | null = null, shown: SceneName | null = null;
 
 function setBackdrop(name: SceneName, force = false) {
@@ -65,11 +70,11 @@ function setBackdrop(name: SceneName, force = false) {
 }
 /** A snow flurry fills the screen, the world changes behind it, and it blows away again. */
 let flurry = 0, flurryGoal = 0, onFull: (() => void) | null = null;
-const whiteout = () => new Promise<void>((done) => { sound.fx.whoosh(); flurryGoal = 1; onFull = done; setTimeout(() => { if (onFull === done) { onFull = null; done(); } }, 1500); });
+const whiteout = () => new Promise<void>((done) => { if (!strolling) sound.fx.whoosh(); flurryGoal = 1; onFull = done; setTimeout(() => { if (onFull === done) { onFull = null; done(); } }, 1500); });
 let queue: Promise<void> = Promise.resolve();
 function apply(next: World, src: Record<string, string>) { return queue = queue.then(() => change(next, src)).catch((e) => console.error(e)).finally(() => { flurryGoal = 0; }); }
 async function change(next: World, src: Record<string, string>) {
-  if (shown && shown !== next.scene && booted) await whiteout();
+  if (shown && shown !== next.scene && booted) { if (!strolling) stayUntil = performance.now() + 600_000; await whiteout(); }
   world = next; sources = src;
   setBackdrop(world.scene);
   stage.setMood(world.mood); flurryGoal = 0;
@@ -161,7 +166,7 @@ const followEvents = {
   beep: (high: boolean) => high ? sound.fx.sparkle() : sound.fx.pop(), proud: () => { santa.play('tada'); friends.cheer(); },
 };
 let follow = createFollow(document.body, followEvents);
-const celebrate = (kind: Party) => party.start(kind, shown === 'workshop');
+const celebrate = (kind: Party) => party.start(kind, INDOORS.includes(shown ?? ''));
 let music = createMusic(document.body, jukebox);
 const uiEvents = { text: typed, micDown: () => void press(), micUp: release };
 let ui = createUI(document.getElementById('ui')!, uiEvents);
@@ -204,7 +209,7 @@ function receive(m: ToPage) {
     case 'transcript':
       { const all = m.committed + m.tentative; if (all !== lastText) { lastText = all; textAt = performance.now(); } if (woken && listening) spokeUp = !!question(all); }
       ui.heard(m.committed, m.tentative, m.final); if (m.final && !m.committed) { thinking = false; ui.toast('Santa didn’t catch that', 2200); refresh(); } break;
-    case 'say': if (!listening) { sound.say(m.turn, m.text, m.audio, m.who, m.soft); } break;
+    case 'say': if (!listening) { sound.say(m.turn, m.text, m.audio, m.who, m.loud); } break;
     case 'turn': thinking = m.state === 'start'; refresh(); break;
     case 'chat': saved.chat = m; ui.chat(m.lines); break;
     case 'jobs': saved.jobs = m; ui.jobs(m.jobs); friends.work(m.jobs.some((j) => j.state === 'working')); break;
@@ -346,6 +351,8 @@ if (import.meta.hot) {
   const swap = (name: SceneName) => (m: unknown) => { if (!m) return; scenes = { ...scenes, [name]: m as { create(): Backdrop } }; if (shown === name) setBackdrop(name, true); };
   import.meta.hot.accept('./backdrops/village.ts', swap('village'));
   import.meta.hot.accept('./backdrops/workshop.ts', swap('workshop'));
+  import.meta.hot.accept('./backdrops/factory.ts', swap('factory'));
+  import.meta.hot.accept('./backdrops/castle.ts', swap('castle'));
   import.meta.hot.accept('./backdrops/beach.ts', swap('beach'));
   import.meta.hot.accept('./backdrops/space.ts', swap('space'));
   import.meta.hot.accept('./backdrops/shanghai.ts', swap('shanghai'));

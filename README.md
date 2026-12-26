@@ -52,7 +52,7 @@ He also knows about 40 poses and dances, from the dab to the worm. Ask for one, 
 
 ## When nobody needs him
 
-He stretches, checks his list, visits the tree and his friends, sometimes walks off screen, and lets out a ho ho ho every few minutes. Call him and he hurries back. "Santa, stop" also keeps the ho ho hos away for five minutes. It all lives in `src/roam.ts`.
+He stretches, checks his list, visits the tree and his friends, sometimes walks off screen, and lets out a ho ho ho every few minutes. Every 5 to 9 minutes he walks off and turns up in another of his own places: the village, the workshop, the toy factory or his castle at the North Pole. If a guest chose the place, he stays there for at least ten minutes, and he never leaves the beach, space or Shanghai by himself. Call him and he hurries back. "Santa, stop" also keeps the ho ho hos away for five minutes. It all lives in `src/roam.ts`.
 
 ## Pip, Juniper and Comet
 
