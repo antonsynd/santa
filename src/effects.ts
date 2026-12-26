@@ -14,6 +14,7 @@ interface Running {
 }
 
 export function createEffects(stage: Stage, santa: () => Santa, audioLevel: () => number, onCrash: (name: string, error: string) => void) {
+  const santaAt = new THREE.Vector3();
   const live = new Map<string, Running>();
   const holder = new THREE.Group();
   stage.scene.add(holder);
@@ -31,7 +32,7 @@ export function createEffects(stage: Stage, santa: () => Santa, audioLevel: () =
       mod.__guard?.();
       const api = Object.freeze({
         THREE, root, head, hand,
-        santaPosition: new THREE.Vector3(0, 0, 0),
+        santaPosition: santaAt, // follows him as he walks about
         bounds: { min: BOUNDS.min.clone(), max: BOUNDS.max.clone() },
         audioLevel, random: Math.random,
       });
@@ -122,7 +123,7 @@ export function createEffects(stage: Stage, santa: () => Santa, audioLevel: () =
       }
       return fresh;
     },
-    update(dt: number, t: number) {
+    update(dt: number, t: number) { santaAt.copy(santa().group.position);
       clock = t;
       for (const [n, r] of live) {
         const at = performance.now();

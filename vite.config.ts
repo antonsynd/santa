@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 // Elf-written code runs in this page, so the page may only talk to itself and the bridge.
 const csp = [
   "default-src 'none'",
-  "script-src 'self' blob:",
+  "script-src 'self' blob: 'wasm-unsafe-eval'", // the pose model is WebAssembly
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "img-src 'self' blob: data:",
@@ -15,6 +15,8 @@ const csp = [
 ].join('; ');
 
 export default defineConfig({
+  optimizeDeps: { include: ['@mediapipe/tasks-vision'] },
+  worker: { format: 'es' },
   server: {
     host: '127.0.0.1', port: 5173, strictPort: true,
     headers: { 'Content-Security-Policy': csp },

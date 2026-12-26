@@ -1,6 +1,11 @@
 export const SCENES = ['village', 'workshop', 'beach', 'space', 'shanghai'] as const;
 export const TIMES = ['night', 'dawn', 'day', 'sunset'] as const;
-export const ANIMS = ['wave', 'laugh', 'dance', 'nod', 'shrug', 'point', 'facepalm', 'spin'] as const;
+export const ANIMS = ['wave', 'laugh', 'dance', 'nod', 'shrug', 'point', 'facepalm', 'spin',
+  'clap', 'bow', 'dab', 'flex', 'hands_up', 'tada', 'hero', 'salute', 'blow_kiss', 'karate', 'meditate',
+  'disco', 'worm', 'macarena', 'twist', 'floss', 'robot', 'horse_dance', 'ymca', 'kicks', 'moonwalk', 'headbang', 'hula', 'swim', 'square_dance',
+  'stretch', 'yawn', 'belly_pat', 'look_around', 'warm_hands', 'groove', 'tiptoe', 'check_list', 'laugh_quietly'] as const;
+export const WALKS = ['stroll', 'closer', 'left', 'right', 'back', 'tree', 'away', 'home'] as const;
+export const COPY = ['follow', 'learn', 'repeat', 'stop'] as const;
 export const PROPS = ['tree', 'presents', 'snowman', 'lanterns', 'duck', 'dumplings', 'disco_ball', 'candy_canes', 'gingerbread', 'hotpot'] as const;
 export const SPOTS = ['left', 'right', 'front_left', 'front_right', 'back_left', 'back_right', 'above'] as const;
 export const GLASSES = ['none', 'round', 'sunglasses'] as const;
@@ -20,6 +25,8 @@ export type Party = (typeof PARTIES)[number];
 export type SceneName = (typeof SCENES)[number];
 export type TimeName = (typeof TIMES)[number];
 export type AnimName = (typeof ANIMS)[number];
+export type WalkTo = (typeof WALKS)[number];
+export type CopyMove = (typeof COPY)[number];
 export type PropName = (typeof PROPS)[number];
 export type SpotName = (typeof SPOTS)[number];
 
@@ -52,6 +59,8 @@ export type ToPage =
   | { t: 'anim'; name: AnimName }
   | { t: 'celebrate'; kind: Party }
   | { t: 'music'; what: MusicMove }
+  | { t: 'copy'; what: CopyMove }
+  | { t: 'walk'; where: WalkTo }
   | { t: 'friend'; who: Cast; act: FriendAct }
   | { t: 'body'; what: Body }
   | { t: 'tryEffect'; id: number; name: string; source: string }
@@ -66,6 +75,8 @@ export type ToBridge =
   | { t: 'text'; text: string }
   | { t: 'interrupt' }
   | { t: 'quiet' }
+  | { t: 'camera'; problem: string }
+  | { t: 'hoho' }
   | { t: 'undo' } | { t: 'reset' }
   | { t: 'effectResult'; id: number; ok: boolean; error?: string }
   | { t: 'effectCrashed'; name: string; error: string };

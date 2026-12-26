@@ -146,6 +146,8 @@ export class Standby {
   private busy = false;
   private over = false;
   private onWake: (audio: Buffer) => void;
+  /** Someone has just started to speak, so this could be "Hey Santa". A room that never goes quiet doesn't count. */
+  get hearing() { return this.segment !== null && this.size < RATE * 2 * 2.5; }
   private forStop: boolean;
   /** With `forStop` it waits for "Santa, stop" instead, while he talks. */
   constructor(onWake: (audio: Buffer) => void, forStop = false) { this.onWake = onWake; this.forStop = forStop; }

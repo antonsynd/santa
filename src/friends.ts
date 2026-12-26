@@ -14,7 +14,8 @@ type Step = { go: THREE.Vector3; run?: boolean } | { act: Act; secs: number; fac
 export interface Stagehands {
   camera: THREE.Camera;
   obstacles(): THREE.Vector3[];
-  santa(what: 'laugh' | 'look', at?: THREE.Vector3): void;
+  santa(what: 'laugh' | 'look' | 'stay', at?: THREE.Vector3): void;
+  santaAt(): THREE.Vector3;
   sound(what: 'pop' | 'whoosh' | 'sparkle' | 'sleigh'): void;
 }
 interface Pose { lift: number; lean: number; tilt: number; turn: number; squash: number; hx: number; hy: number; hz: number; lOut: number; lFwd: number; rOut: number; rFwd: number; smile: number; sit: number }
@@ -174,7 +175,7 @@ export function createFriends(hands: Stagehands) {
     const obs = hands.obstacles(), w = wide(), edge = (q: Friend, z: number) => ((q.isElf ? 3.65 : 3.3) - z * 0.42) * w; // stays in view even when the camera leans in
     for (let i = 0; i < 40; i++) {
       const z = f.isElf ? -2.4 + Math.random() * 3.1 : -2.8 + Math.random() * 2, x = (Math.random() * 2 - 1) * edge(f, z), p = near ? near.clone().add(v((Math.random() - 0.5) * 2.4, 0, (Math.random() - 0.5) * 1.2)) : v(x, 0, z);
-      if (Math.abs(p.x) < (f.isElf ? 1.45 : 1.95) || Math.abs(p.x) > edge(f, p.z)) continue;
+      if (Math.abs(p.x) < (f.isElf ? 1.45 : 1.95) || Math.hypot(p.x - SANTA.x, p.z - SANTA.z) < (f.isElf ? 1.4 : 1.9) || Math.abs(p.x) > edge(f, p.z)) continue;
       if (obs.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1.15) || all.some((q) => q !== f && q.pos.distanceTo(p) < (q.isElf && f.isElf ? 0.7 : 1.15))) continue;
       return p;
     }
@@ -197,8 +198,8 @@ export function createFriends(hands: Stagehands) {
       case 'laugh': act('laugh', 2.4); break;
       case 'sing': act('sing', 6); break;
       case 'sleep': act('sleep', 9); act('jump', 0.7); break;
-      case 'hug_santa': q.push({ go: v((f.pos.x < 0 ? -1 : 1) * (f === pip ? 1.12 : f === juniper ? 1.3 : 1.9), 0, f === pip ? 0.4 : f === juniper ? -0.35 : -0.1), run: true }); act('hug', 3.4, 'santa', 0.5, () => hands.santa('laugh')); q.push({ go: free(f) }); break;
-      case 'snowball_santa': act('throw', 1.1, 'santa', 0.45, () => lob(f, SANTA.clone().add(v(S(f.phase) * 0.2, -0.5, 0.7)), () => { hands.santa('laugh'); })); act('laugh', 2.2, 'santa'); break;
+      case 'hug_santa': hands.santa('stay'); q.push({ go: v(SANTA.x + (f.pos.x < SANTA.x ? -1 : 1) * (f === pip ? 1.12 : f === juniper ? 1.3 : 1.9), 0, SANTA.z + (f === pip ? 0.4 : f === juniper ? -0.35 : -0.1)), run: true }); act('hug', 3.4, 'santa', 0.5, () => hands.santa('laugh')); q.push({ go: free(f) }); break;
+      case 'snowball_santa': hands.santa('stay'); act('throw', 1.1, 'santa', 0.45, () => lob(f, SANTA.clone().add(v(S(f.phase) * 0.2, -0.5, 0.7)), () => { hands.santa('laugh'); })); act('laugh', 2.2, 'santa'); break;
       case 'snowball_us': q.push({ go: put(f, FRONT[f.name]), run: true }); act('throw', 1.1, 'us', 0.45, () => lob(f, hands.camera.position.clone().add(v(0, -0.05, -0.8)), () => { splatT = 0; })); act('laugh', 2.6); break;
       case 'bring_present': if (!f.isElf) { act('jump', 2); break; }
         q.push({ go: v(5.9 * wide(), 0, -1.3), run: true }, { call: () => { gifts.get(f)!.visible = true; } }, { go: put(f, FRONT[f.name]) }); act('offer', 4, 'us', 3.6, () => { const g = gifts.get(f)!; puff(g.position, 46, GOLD, 2.4, 3); hands.sound('sparkle'); g.visible = false; }); act('jump', 1.4); break;
@@ -240,10 +241,9 @@ export function createFriends(hands: Stagehands) {
     dir.normalize(); f.stuck += dt;
     // step round Santa, the props and each other
     const avoid = (p: THREE.Vector3, R: number) => { tmp.subVectors(f.pos, p).setY(0); const q = tmp.length(); if (q > R + 0.5 || q < 0.01 || goal.distanceTo(p) < R * 0.9) return; const push = Math.max(0, 1 - (q - R * 0.6) / (R * 0.4 + 0.5)); tmp.normalize(); const side = Math.sign(tmp.x * dir.z - tmp.z * dir.x) || 1; if (tmp.dot(dir) < 0.35) dir.addScaledVector(tmp, push * 1.1).add(new V(-tmp.z * side, 0, tmp.x * side).multiplyScalar(push * 1.2)); };
-    if (f.lift < 0.4) { avoid(v(0, 0, 0), 1.25); for (const p of hands.obstacles()) avoid(p, 0.85); for (const q of all) if (q !== f && !q.away && q.rider !== f && f.rider !== q) avoid(q.pos, 0.55); }
+    if (f.lift < 0.4) { avoid(v(SANTA.x, 0, SANTA.z), 1.25); for (const p of hands.obstacles()) avoid(p, 0.85); for (const q of all) if (q !== f && !q.away && q.rider !== f && f.rider !== q) avoid(q.pos, 0.55); }
     dir.normalize(); const top = (run ? 2.5 : 1.05) * (f.isElf ? 1 : 1.1) * Math.min(1, 0.35 + d);
     f.speed += (top - f.speed) * Math.min(1, dt * 6); f.pos.addScaledVector(dir, f.speed * dt);
-    const room = f.isElf ? 1.08 : 1.55, near = Math.hypot(f.pos.x, f.pos.z); if (near < room && f.lift < 0.4) { const k = near < 0.01 ? 0 : room / near; k ? f.pos.multiplyScalar(k) : f.pos.set(room, 0, 0); } // never through Santa
     face2(f, Math.atan2(dir.x, dir.z), dt, 9);
     return d < 0.14 || f.stuck > 9;
   }
@@ -273,6 +273,9 @@ export function createFriends(hands: Stagehands) {
     }
   }
 
+  /** Never through Santa: whoever is in his way gets a gentle shove. */
+  function yieldTo(f: Friend) { if (f.lift > 0.4 || f.act?.name === 'ride' || Math.abs(SANTA.x) > 6) return; const room = f.isElf ? 1.08 : 1.5, dx = f.pos.x - SANTA.x, dz = f.pos.z - SANTA.z, d = Math.hypot(dx, dz); if (d >= room) return; if (d < 0.01) f.pos.x = SANTA.x + room; else { f.pos.x = SANTA.x + dx / d * room; f.pos.z = SANTA.z + dz / d * room; } }
+
   function step(f: Friend, dt: number) {
     const p = rest(); let moving = false; f.talk *= Math.exp(-dt * 18);
     if (!f.act && f.steps.length && !(mood === 'listening' && !f.asked)) {
@@ -293,7 +296,7 @@ export function createFriends(hands: Stagehands) {
     } else if (!moving) {
       // attention: guests first, then whoever is talking
       if (mood === 'listening') { face2(f, Math.atan2(US.x - f.pos.x, US.z - f.pos.z), dt, 6); if (f.isElf) { p.rOut = 2.15; p.rFwd = -0.35; p.hz = 0.2; p.lean = 0.1; } else p.hz = 0.2; }
-      else if (mood === 'talking' || mood === 'thinking') { face2(f, Math.atan2(US.x - f.pos.x, US.z - f.pos.z) * 0.6 + Math.atan2(-f.pos.x, 1.5 - f.pos.z) * 0.4, dt, 3); p.hy = THREE.MathUtils.clamp(-f.pos.x * 0.3, -0.7, 0.7); p.hx = -0.12 + Math.max(0, S(clock * 2 + f.phase)) * 0.12; }
+      else if (mood === 'talking' || mood === 'thinking') { face2(f, Math.atan2(US.x - f.pos.x, US.z - f.pos.z) * 0.6 + Math.atan2(SANTA.x - f.pos.x, SANTA.z + 1.5 - f.pos.z) * 0.4, dt, 3); p.hy = THREE.MathUtils.clamp((SANTA.x - f.pos.x) * 0.3, -0.7, 0.7); p.hx = -0.12 + Math.max(0, S(clock * 2 + f.phase)) * 0.12; }
       if (mood === 'ready' && !f.steps.length && !f.away && (f.next -= dt) < 0) { f.next = 2.5 + Math.random() * 5; whim(f); }
     }
     if (f.talk > 0.12 && !a) { p.rFwd = -0.7 + S(clock * 5) * 0.35; p.lFwd = -0.5 + S(clock * 4 + 1) * 0.3; p.rOut = p.lOut = 0.6; p.hx += S(clock * 6) * 0.06; p.lift = Math.abs(S(clock * 5)) * 0.03; }
@@ -301,6 +304,7 @@ export function createFriends(hands: Stagehands) {
     const gift = gifts.get(f); if (gift?.visible) { p.lFwd = p.rFwd = -1.25; p.lOut = p.rOut = 0.12; f.rig.hold.getWorldPosition(gift.position); root.worldToLocal(gift.position); gift.rotation.y = f.yaw; }
 
     if (f.act?.name !== 'fly' && f.act?.name !== 'ride') f.lift *= Math.exp(-dt * 4); // comes down gently if a flight is cut short
+    yieldTo(f);
     // legs, then everything eases toward the pose
     f.walk += f.speed * dt * (f.isElf ? 8.5 : 5.2); const g = Math.min(1, f.speed / 0.9), up = f.act?.name === 'fly';
     if (g > 0.05) { p.lift += Math.abs(S(f.walk)) * (f.isElf ? 0.075 : 0.05) * g; p.tilt += S(f.walk) * 0.06 * g; p.lean += 0.08 * g; if (!gift?.visible) { p.lFwd += S(f.walk) * 0.8 * g; p.rFwd -= S(f.walk) * 0.8 * g; } }
@@ -336,6 +340,11 @@ export function createFriends(hands: Stagehands) {
     mood(m: Mood) { mood = m; if (m === 'listening') { lastTalk = clock; for (const f of all) if (!f.asked && f.act && f.act.name !== 'ride') { stop(f); f.next = 2; } } },
     work(on: boolean) { if (working && !on) for (const f of [pip, juniper]) if (!f.asked) { stop(f); f.steps.push({ act: 'cheer', secs: 2.2, face: 'us' }); } if (on && !working) for (const f of [pip, juniper]) f.next = Math.random(); working = on; },
     cheer() { for (const f of all) if (!f.away && !f.asked) { stop(f); f.steps.push({ act: f.isElf ? 'cheer' : 'jump', secs: 3 + Math.random() * 2, face: 'us' }); } },
+    where(who: FriendName) { const f = all.find((q) => q.name === who)!; return f.away || f.lift > 0.4 || f.asked && f.busy ? null : f.pos; },
+    /** Santa has come over to say hello. */
+    greet(who: FriendName, from: THREE.Vector3) { const f = all.find((q) => q.name === who)!; if (f.asked && f.busy) return; stop(f); f.steps.push({ act: f.isElf ? 'wave' : 'shake', secs: 1.8, face: from.clone() }, { act: 'laugh', secs: 1.6, face: from.clone() }); },
+    /** He started dancing, so whoever is free dances along. */
+    join() { for (const f of all) if (!f.away && !(f.asked && f.busy)) { stop(f); f.asked = false; f.steps.push({ act: f.isElf ? 'dance' : 'shake', secs: f.isElf ? 5 : 1.5, face: 'us' }); } },
     /** Everyone drops what they were asked to do. */
     halt() { cues = []; for (const f of all) if (f.asked) { stop(f); f.asked = false; f.next = 3 + Math.random() * 4; } },
     /** A guest clicked: whoever is under the pointer answers. */
@@ -353,7 +362,7 @@ export function createFriends(hands: Stagehands) {
     },
     get state() { return Object.fromEntries(all.map((f) => [f.name, `${f.act?.name ?? (f.steps[0] ? 'moving' : 'idle')}${f.asked ? '*' : ''}${f.away ? ' away' : ''} @${f.pos.x.toFixed(1)},${f.pos.z.toFixed(1)}`])); },
     update(dt: number, t: number) {
-      clock = t;
+      clock = t; { const s = hands.santaAt(); SANTA.set(s.x, 2.2, s.z); }
       for (const f of all) if (!f.away || f.steps.length) step(f, dt);
       if (comet.rider) { const e = comet.rider; e.pos.copy(comet.pos).add(tmp.set(S(comet.yaw) * -0.06, 0, Math.cos(comet.yaw) * -0.06)); e.yaw = comet.yaw; e.lift = comet.lift + 0.93 + comet.cur.lift; }
       bit.forEach((b, i) => { if (b.life > 0) { b.life -= dt; b.v.y -= b.g * dt; b.p.addScaledVector(b.v, dt); if (b.p.y < 0.02) { b.p.y = 0.02; b.v.set(0, 0, 0); } } o3.position.copy(b.p); o3.scale.setScalar(Math.max(0, b.life / b.full)); o3.rotation.set(t * 3 + i, t * 2 + i, 0); o3.updateMatrix(); bits.setMatrixAt(i, o3.matrix); }); bits.instanceMatrix.needsUpdate = true;

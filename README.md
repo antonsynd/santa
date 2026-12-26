@@ -31,6 +31,9 @@ Pressing the button while Santa talks cuts him off. The wake word pauses while h
 | 9, 0 | | fireworks, confetti |
 | W | | wake word on or off |
 | L | | hide the chat log |
+| C | | Santa copies you, on or off |
+| R | | teach him a dance |
+| V | | show the music player |
 | F | | full screen |
 
 White words in the live transcript are settled: two passes in a row agreed on them. Gold words may still change.
@@ -38,6 +41,18 @@ White words in the live transcript are settled: two passes in a row agreed on th
 "Santa, stop" (or "圣诞老人，停") cuts him off while he talks or thinks, and his friends stop too. The name is needed, so his own voice can't set it off.
 
 While the wake word is on, the mic stays open and Whisper checks speech on this Mac. Audio never leaves the Mac. Claude gets text, and only after someone calls Santa or presses the button. Anything said before "Hey Santa" is cut.
+
+## Copying your moves
+
+Santa can follow a guest through the webcam. "Santa, copy my moves" mirrors you live, "stop copying me" ends it. "Watch my dance, then do it yourself" counts down, watches for 7 seconds and dances it back twice. "Do that dance again" repeats it. Stand far enough back that your whole body shows.
+
+The camera is only on while the stick figure is on screen, and it switches off by itself after 40 seconds with nobody in view. Pictures are read in the page's memory by [MediaPipe](https://ai.google.dev/edge/mediapipe) (Apache 2.0) and are never saved or sent. MediaPipe would normally report usage statistics to Google; `src/pose-worker.ts` and the page's security policy block that.
+
+He also knows about 40 poses and dances, from the dab to the worm. Ask for one, or for a routine.
+
+## When nobody needs him
+
+He stretches, checks his list, visits the tree and his friends, sometimes walks off screen, and lets out a ho ho ho now and then. Call him and he hurries back. "Santa, stop" also keeps the ho ho hos away for five minutes. It all lives in `src/roam.ts`.
 
 ## Pip, Juniper and Comet
 

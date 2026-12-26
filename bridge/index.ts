@@ -78,6 +78,18 @@ function interrupt() {
 }
 /** "Santa, stop": he and his friends drop everything, and nobody answers back. */
 function halt() { interrupt(); send({ t: 'stop' }); }
+/** A ho ho ho out of nowhere. Each is read once and kept. It never talks over a guest. */
+const HOHO = ['Ho ho ho!', 'Ho, ho, hooo!', 'Ho ho ho! Merry Christmas!', 'Hmm hm hm, ho ho!', 'Ho ho! Oh, I do love this song.', 'Ho ho ho! Who ate my cookies?', '呵呵呵，圣诞快乐！'];
+const hohos = new Map<string, string>();
+let lastHo = '';
+async function hoho(tries = 5) {
+  const free = () => up.speech && !hostWorking && pageQuiet && !listener && !standby?.hearing;
+  if (!free()) { if (tries > 0 && !hostWorking && !listener) setTimeout(() => void hoho(tries - 1), 1500); return; }
+  const text = HOHO.filter((h) => h !== lastHo)[Math.floor(Math.random() * (HOHO.length - 1))], mine = epoch;
+  try { if (!hohos.has(text)) hohos.set(text, await speak(text)); } catch { return; }
+  if (mine !== epoch || !free()) return;
+  lastHo = text; pageQuiet = false; send({ t: 'say', turn, text, audio: hohos.get(text)! });
+}
 /** Stage news waits for a gap in the conversation, then Santa brings it up himself. */
 let gap: NodeJS.Timeout | null = null;
 function soon() {
@@ -149,7 +161,7 @@ async function publish(name: string, source: string) {
 }
 
 // ---- tools and hooks over HTTP ----
-const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }), celebrate: (kind) => send({ t: 'celebrate', kind }), music: (what) => send({ t: 'music', what }), friend(who, act, line) { if (host.cutOff) return; if (act) send({ t: 'friend', who, act }); if (line && hostWorking) { sentences.flush(); utter(line, who === 'elves' || who === 'everyone' ? 'pip' : who); } } });
+const crew = (group: () => string): Crew => ({ world, group, queueJob, publish, animate: (name) => send({ t: 'anim', name }), celebrate: (kind) => send({ t: 'celebrate', kind }), music: (what) => send({ t: 'music', what }), walk: (where) => send({ t: 'walk', where }), copy: (what) => send({ t: 'copy', what }), friend(who, act, line) { if (host.cutOff) return; if (act) send({ t: 'friend', who, act }); if (line && hostWorking) { sentences.flush(); utter(line, who === 'elves' || who === 'everyone' ? 'pip' : who); } } });
 const hostCrew = crew(() => `turn:${turn}`), elfCrew = crew(() => `job:${job?.id ?? 0}`);
 
 async function readBody(req: IncomingMessage) { const b: Buffer[] = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2e6) throw new Error('too big'); b.push(c); } return Buffer.concat(b).toString(); }
@@ -206,6 +218,8 @@ wss.on('connection', (ws: WebSocket) => {
       case 'standby': standby?.stop(); standby = !m.on || !up.speech ? null : m.on === 'stop' ? new Standby(() => { log('told to stop'); halt(); }, true) : new Standby(wake); break;
       case 'text': interrupt(); if (onlyStop(m.text)) halt(); else ask(m.text.slice(0, 400), true); break;
       case 'interrupt': interrupt(); break;
+      case 'hoho': void hoho(); break;
+      case 'camera': log('camera:', m.problem); note(m.problem.slice(0, 300)); break;
       case 'quiet': pageQuiet = true; soon(); break;
       case 'undo': world.undo(); break;
       case 'reset': world.reset(`key:${Date.now()}`); break;
